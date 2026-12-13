@@ -72,7 +72,7 @@ function kitchenTab(k) {
       ? block(
           "Ask Steward",
           message(
-            "Send your request and available kitchen stock to OpenRouter (DeepSeek V4 Flash or Qwen3.8 Flash) for a draft. Your saved methods stay private.",
+            "Send your request and available kitchen stock to OpenRouter (DeepSeek V4 Flash or Qwen) for a draft. Your saved methods stay private.",
           ) +
             dataForm(
               "askKitchen",

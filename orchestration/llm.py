@@ -7,6 +7,7 @@ from threading import Lock
 import httpx
 
 MODELS = ("deepseek/deepseek-v4-flash", "qwen/qwen3.8-flash")
+ALTERNATE = "qwen/qwen3.5-35b-a3b"
 log = logging.getLogger("uvicorn.error")
 _lock = Lock()
 _day = None
@@ -61,7 +62,7 @@ def complete(model, system, question, snapshot):
             {"role": "user", "content": content},
         ],
         response_format={"type": "json_object"},
-        reasoning={"enabled": False},
+        reasoning={"effort": "none", "exclude": True},
         max_tokens=1100,
     )
     response = httpx.post(
@@ -70,11 +71,41 @@ def complete(model, system, question, snapshot):
         headers={"Authorization": "Bearer " + os.environ["OPENROUTER_API_KEY"]},
         timeout=httpx.Timeout(22, connect=5),
     )
+    if response.status_code == 404:
+        reason = response.text.lower()
+        label = next(
+            (
+                x
+                for x in (
+                    "data policy",
+                    "privacy",
+                    "no endpoints",
+                    "pricing",
+                    "not found",
+                    "model id",
+                    "provider",
+                )
+                if x in reason
+            ),
+            "unavailable",
+        )
+        log.warning("Route unavailable %s (%s)", model, label)
     response.raise_for_status()
     choice = response.json()["choices"][0]
     if choice.get("finish_reason") == "length":
         raise ValueError("Truncated")
-    content = choice["message"]["content"].strip()
+    content = choice.get("message", {}).get("content")
+    if not isinstance(content, str) or not content.strip():
+        finish = choice.get("finish_reason")
+        log.warning(
+            "Missing answer %s finish=%s",
+            model,
+            finish
+            if finish in ("length", "stop", "error", "content_filter")
+            else "other",
+        )
+        raise ValueError("Missing answer")
+    content = content.strip()
     result = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.I))
     if not isinstance(result, dict) or not isinstance(
         result.get("proposals", []), list
@@ -87,10 +118,20 @@ def complete(model, system, question, snapshot):
     }
 
 
+def routed(model, system, question, snapshot):
+    try:
+        return complete(model, system, question, snapshot)
+    except httpx.HTTPStatusError as exc:
+        # A 404 has no billable completion. Preserve the same price and privacy filters.
+        if model != MODELS[1] or exc.response.status_code != 404:
+            raise
+        return complete(ALTERNATE, system, question, snapshot)
+
+
 def ask(system, question, snapshot, validate=None):
     for model in MODELS:
         try:
-            data = complete(model, system, question, snapshot)
+            data = routed(model, system, question, snapshot)
             if validate:
                 validate(data)
             elif not isinstance(data["answer"], str) or not data["answer"].strip():

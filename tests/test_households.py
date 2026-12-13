@@ -487,3 +487,17 @@ def test_unusual_week():
             db.flush()
             row = usage_patterns(db, local(now()))[0]
             assert row["unusual"] and row["typical"] == 7 and row["last"] == 14
+
+
+def test_alternate_only_for_missing_qwen_route(monkeypatch):
+    from orchestration import llm
+    import httpx
+    seen=[]
+    def send(model,*args):
+        seen.append(model)
+        if model==llm.MODELS[1]:
+            httpx.Response(404,request=httpx.Request("POST","https://openrouter.ai")).raise_for_status()
+        return {"answer":"ok","model":model}
+    monkeypatch.setattr(llm,"complete",send)
+    assert llm.routed(llm.MODELS[1],"test","hello",{})["model"]==llm.ALTERNATE
+    assert seen==[llm.MODELS[1],llm.ALTERNATE]
