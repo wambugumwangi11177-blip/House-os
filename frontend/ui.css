@@ -773,3 +773,409 @@ pre {
   padding: 14px;
   color: #226749;
 }
+aside {
+  background: #153f36;
+  border: none;
+  scrollbar-width: thin;
+  scrollbar-color: #507469 transparent;
+}
+aside .brand,
+aside button {
+  color: #edf5e9;
+}
+aside .cap {
+  color: #a4c7b6;
+}
+aside button:hover {
+  background: #285549;
+}
+aside button.on {
+  background: #d9efca;
+}
+.ribbon,
+.shortcut,
+.part,
+.instruction {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.ribbon,
+.between,
+.btns,
+.shortcut {
+  flex-wrap: wrap;
+}
+.ribbon {
+  font-size: 13px;
+  padding: 7px 12px;
+  gap: 7px;
+}
+.ribbon select,
+.ribbon button {
+  width: auto;
+  min-height: 36px;
+  margin: 0;
+  padding: 5px 7px;
+  font-size: 13px;
+}
+.ribbon small {
+  margin-left: auto;
+  color: inherit;
+  font-size: 12px;
+}
+.ribbon a {
+  color: inherit;
+  margin-left: auto;
+}
+.resources,
+.dashboard,
+.dishgrid,
+.pair,
+.metrics.staff {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.resources,
+.dishgrid,
+.dashboard {
+  margin: 12px 0 22px;
+}
+.dashboard {
+  align-items: start;
+}
+.dashboard .card {
+  margin: 0;
+}
+#v,
+.panel,
+.card,
+.dashboard > *,
+.part label,
+.part select,
+.dish,
+.inventory > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.panel + .panel {
+  margin-top: 16px;
+}
+.dashboard > .panel {
+  margin-top: 0;
+}
+.resource,
+.dish,
+.jump {
+  width: 100%;
+  display: block;
+  text-align: left;
+}
+.resource {
+  padding: 0;
+  border: 0;
+  align-self: stretch;
+  background: transparent;
+}
+.meter-summary {
+  border-radius: 19px;
+  padding: 20px;
+  height: 100%;
+  font-weight: 400;
+}
+.electricity {
+  background: #fff0ce;
+  color: #674713;
+}
+.water {
+  background: #dfedf6;
+  color: #1e4d6a;
+}
+.meter-summary :is(.muted, small) {
+  color: inherit;
+}
+.resource:hover .meter-summary,
+.dish:hover {
+  box-shadow: inset 0 0 0 2px #78978a;
+}
+.reading,
+.bigvalue {
+  font-weight: 650;
+  font-size: clamp(23px, 2vw, 31px);
+  letter-spacing: -0.75px;
+  margin: 10px 0;
+  font-variant-numeric: tabular-nums;
+}
+.reading small {
+  display: inline;
+  font-weight: 500;
+  font-size: 14px;
+  letter-spacing: 0;
+}
+.shortcut {
+  margin-bottom: 18px;
+}
+.shortcut button {
+  flex: auto;
+  font-size: 14px;
+}
+.customize {
+  margin-bottom: 14px;
+}
+.customize summary {
+  font-weight: 500;
+  font-size: 14px;
+}
+.jump,
+.workgrid .toolbutton {
+  display: flex;
+  justify-content: space-between;
+  line-height: 1.45;
+  font-weight: 600;
+}
+.workgrid .toolbutton {
+  justify-content: flex-start;
+}
+.jump {
+  padding: 14px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  border-bottom: 1px solid var(--line);
+}
+.jump:last-child {
+  border-bottom: 0;
+}
+.jump svg {
+  flex-shrink: 0;
+  opacity: 0.55;
+}
+.jump small,
+.toolbutton small,
+.dish small,
+.inventory small {
+  display: block;
+  margin-top: 3px;
+  font-weight: 400;
+}
+.dish {
+  padding: 20px;
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.dish .tag {
+  margin-top: auto;
+}
+.dishintro {
+  margin: 14px 0;
+  padding: 20px;
+  border-radius: 16px;
+  background: #eff5e8;
+}
+.dishintro h2 {
+  font:
+    600 30px Georgia,
+    serif;
+}
+.methodtext {
+  white-space: pre-wrap;
+}
+.instruction {
+  padding: 12px 0;
+  align-items: flex-start;
+  border-bottom: 1px solid var(--line);
+}
+.instruction input {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  flex: none;
+  margin: 1px;
+  accent-color: var(--green);
+}
+.instruction:has(:checked) {
+  opacity: 0.65;
+  text-decoration: line-through;
+}
+.part label:first-child {
+  flex: 2;
+}
+.part label:nth-child(2) {
+  flex: 1;
+}
+.part button {
+  margin-top: 20px;
+}
+.inventory {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr auto;
+  align-items: center;
+  gap: 9px;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+}
+.inventory > small {
+  grid-column: 1/-1;
+}
+.inventory button {
+  padding: 7px 11px;
+}
+.event,
+.paste {
+  padding: 13px 0;
+  border-bottom: 1px solid var(--line);
+}
+.bars {
+  display: flex;
+  height: 120px;
+  gap: 2px;
+  margin-top: 14px;
+  background: repeating-linear-gradient(
+    to top,
+    var(--line) 0 1px,
+    transparent 1px 25%
+  );
+}
+.bars button {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  align-items: flex-end;
+  height: 100%;
+  background: transparent;
+}
+.bars i {
+  display: block;
+  width: 100%;
+  background: #368366;
+  border-radius: 5px 5px 0 0;
+}
+.bars button:hover i,
+.bars button:focus i {
+  background: #d69332;
+}
+.barlabel {
+  margin: 8px 0;
+  display: block;
+}
+.dock .adddock {
+  color: white;
+  background: #195943;
+}
+.night {
+  color-scheme: dark;
+  --paper: #0f211d;
+  --ink: #ecf6f2;
+  --m: #b2c9c0;
+  --line: #38544c;
+  --green: #a4dfb9;
+  --bad: #ffad91;
+}
+.night
+  :is(
+    .panel,
+    .card,
+    .sheet,
+    .metric,
+    .dock,
+    .ribbon,
+    .dishintro,
+    fieldset,
+    input,
+    textarea,
+    select,
+    main button,
+    .task,
+    .inventory,
+    .data,
+    .row,
+    .low,
+    .login,
+    .signin
+  ) {
+  background: #1a332d;
+  color: var(--ink);
+  border-color: var(--line);
+}
+.night :is(a, summary, .cap, small, .link, .brand, .muted) {
+  color: #bfd9ce;
+}
+.night .hero {
+  background: #23483b;
+}
+.night .hero:before {
+  opacity: 0.32;
+}
+.night .hero p,
+.night .hero h1 {
+  color: white;
+}
+.night :is(.pri, .dock .on, .adddock, button:hover) {
+  background: #bde9c9;
+  color: #143d2e;
+}
+.night button:hover small {
+  color: inherit;
+}
+.night .electricity {
+  background: #433820;
+  color: #ffe7af;
+}
+.night .water {
+  background: #153c52;
+  color: #c5e6ff;
+}
+.night .bad {
+  color: var(--bad);
+}
+@media (max-width: 700px) {
+  .dashboard,
+  .dishgrid,
+  .resources {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 11px;
+  }
+  .ribbon {
+    gap: 5px;
+    padding: 7px;
+  }
+  .ribbon small {
+    margin: auto;
+    font-size: 11px;
+  }
+  .ribbon select,
+  .ribbon button {
+    padding: 4px;
+    font-size: 12px;
+  }
+  .tools {
+    gap: 2px;
+  }
+  .shortcut button {
+    flex: 1 1 42%;
+  }
+  .meter-summary {
+    padding: 14px 16px;
+  }
+  .meter-summary p {
+    font-size: 13px;
+    margin: 4px 0;
+  }
+  .meter-summary small {
+    font-size: 12px;
+  }
+  .reading {
+    margin: 4px 0;
+  }
+  .inventory {
+    font-size: 14px;
+  }
+  .dashboard .panel {
+    padding: 15px;
+  }
+}

@@ -35,7 +35,7 @@ def validate(s, a: dict) -> dict:
         for i in ings:
             it = _item(s, i.get("item", ""))
             q = float(i.get("qty", 0))
-            if not it:
+            if not it or it.category!="food":
                 unknown.append(str(i.get("item")))
             elif not math.isfinite(q) or q <= 0:
                 raise Rejected(f"bad qty for {it.name}")

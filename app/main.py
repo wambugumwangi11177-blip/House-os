@@ -15,6 +15,8 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from pydantic import BaseModel, Field, ConfigDict, FiniteFloat
 from sqlalchemy import select, text
 
+from app.cookbook import router as cookbook_router,readable
+from app.utilities import router as utility_router
 from app.routes_plus import r as plus_router
 from app.routes_tools import r as tools_router, check_order
 from app.routes_work import r as work_router
@@ -469,9 +471,7 @@ class RecipeIn(BaseModel):
 
 @api.get("/recipes")
 def recipes(db=Depends(get_db), u=Depends(current_user)):
-    return [{"id": r.id, "name": r.name, "servings": r.servings, "ingredients": r.ingredients}
-            for r in db.scalars(select(Recipe).order_by(Recipe.name))]
-
+    return list(readable(db))
 
 @api.get("/recipes/can-cook")
 def can_cook(db=Depends(get_db), u=Depends(current_user)):
@@ -522,6 +522,8 @@ def sample_home():
     from app.demo import start
     return start()
 
+app.include_router(cookbook_router)
+app.include_router(utility_router)
 app.include_router(plus_router)
 app.include_router(api)
 app.include_router(work_router)

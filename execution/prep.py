@@ -1,9 +1,13 @@
+from datetime import date
 from sqlalchemy import select
 from app.models import Item, Recipe
 
 
 def _stock(s) -> dict:
-    return {i.name.lower(): i for i in s.scalars(select(Item))}
+    return {
+        i.name.lower(): i
+        for i in s.scalars(select(Item).where(Item.category == "food"))
+    }
 
 
 def plan(s, picks: list[dict]) -> dict:
@@ -19,8 +23,15 @@ def plan(s, picks: list[dict]) -> dict:
     for name, q in sorted(need.items()):
         it = stock.get(name)
         have = it.qty if it else 0
-        rows.append({"item": name, "need": round(q, 3), "have": have, "short": round(max(q - have, 0), 3),
-                     "unit": it.unit if it else ""})
+        rows.append(
+            {
+                "item": name,
+                "need": round(q, 4),
+                "have": have,
+                "short": round(max(q - have, 0), 4),
+                "unit": it.unit if it else "",
+            }
+        )
     return {"needs": rows, "missing": [r for r in rows if r["short"] > 0]}
 
 
@@ -28,6 +39,14 @@ def can_cook(s) -> list[Recipe]:
     stock = _stock(s)
     out = []
     for r in s.scalars(select(Recipe)):
-        if all(stock.get(i["item"]) and stock[i["item"]].qty >= i["qty"] for i in r.ingredients):
+        if r.ingredients and all(
+            stock.get(i["item"])
+            and (
+                not stock[i["item"]].expiry_date
+                or stock[i["item"]].expiry_date >= date.today()
+            )
+            and stock[i["item"]].qty >= i["qty"]
+            for i in r.ingredients
+        ):
             out.append(r)
     return out

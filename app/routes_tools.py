@@ -126,7 +126,7 @@ class Cook(BaseModel):
 
 @r.post("/cook")
 def cook(b: Cook, db=Depends(get_db), u=Depends(current_user)):
-    if not db.get(Recipe, b.recipe_id):
+    if not db.get(Recipe, b.recipe_id) or not db.get(Recipe, b.recipe_id).ingredients:
         raise HTTPException(404, "Recipe unavailable")
     if b.confirm:
         once(db, u, b.key)
@@ -140,7 +140,12 @@ def cook(b: Cook, db=Depends(get_db), u=Depends(current_user)):
         items = {i.name.lower(): i for i in db.scalars(select(Item))}
         for line in plan["needs"]:
             it = items.get(line["item"])
-            if not it or it.expiry_date and it.expiry_date < date.today():
+            if (
+                not it
+                or it.category != "food"
+                or it.expiry_date
+                and it.expiry_date < date.today()
+            ):
                 raise HTTPException(422, "Resolve missing or expired stock first")
             try:
                 inventory.apply_movement(db, it.id, line["need"], "use", u.id)
@@ -279,7 +284,11 @@ def scenario(b: Scenario, db=Depends(get_db), u=Depends(owner_only)):
     from app.models import Bill
     from execution import usage
 
-    if b.recipe and (not b.people or not db.get(Recipe, b.recipe)):
+    if b.recipe and (
+        not b.people
+        or not db.get(Recipe, b.recipe)
+        or not db.get(Recipe, b.recipe).ingredients
+    ):
         raise HTTPException(422, "Select a recipe and a positive headcount")
     required = {}
     if b.recipe:
@@ -287,6 +296,7 @@ def scenario(b: Scenario, db=Depends(get_db), u=Depends(owner_only)):
             "needs"
         ]:
             required[line["item"]] = line["need"]
+    coverage = []
     needs = []
     factor = b.people / (settings.get_float(db, "household_size", 1) or 1)
     for it in db.scalars(select(Item).order_by(Item.name)):
@@ -302,6 +312,15 @@ def scenario(b: Scenario, db=Depends(get_db), u=Depends(owner_only)):
             x.qty for x in batches.for_item(db, it.id) if x.expiry_date < b.start
         )
         shortage = round(max(0, amount - usable), 3)
+        coverage.append(
+            dict(
+                name=it.name,
+                required=round(amount, 4),
+                unit=it.unit,
+                usable=round(usable, 4),
+                shortage=shortage,
+            )
+        )
         if shortage:
             needs.append(
                 dict(
@@ -365,6 +384,7 @@ def scenario(b: Scenario, db=Depends(get_db), u=Depends(owner_only)):
         db.commit()
     return dict(
         lines=needs,
+        coverage=coverage,
         total=cost,
         unknown=unpriced,
         within=not unpriced and cost <= b.ceiling,

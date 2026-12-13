@@ -13,6 +13,8 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session
 from app.db import Base, now
 from app.models import (
+    Method,
+    UtilityEvent,
     User,
     Item,
     Movement,
@@ -87,7 +89,7 @@ def start():
         copyfile(source, target)
         _sessions[code] = (monotonic(), _engine(target), target)
     with open_demo(code) as db:
-        return {u.role: session_for(u) for u in [db.get(User, 1), db.get(User, 2)]}
+        return {u.role: session_for(u) for u in db.query(User).all()}
 
 
 def populate(db):
@@ -95,7 +97,20 @@ def populate(db):
         return date.today() + timedelta(days=n)
 
     for i, (name, role) in enumerate(
-        [("Amani", "owner"), ("Joy", "helper"), ("Kamau", "driver"), ("Nia", "chef")], 1
+        [
+            ("Amani", "owner"),
+            ("Joy", "helper"),
+            ("Kamau", "driver"),
+            ("Nia", "chef"),
+            ("Wanjiku", "manager"),
+            ("Asha", "nanny"),
+            ("Ali", "gardener"),
+            ("Imani", "family"),
+            ("Sam", "keeper"),
+            ("Toni", "contractor"),
+            ("Jay", "guest"),
+        ],
+        1,
     ):
         db.add(User(id=i, name=name, role=role, pin_hash=token_hex(32)))
     db.flush()
@@ -109,6 +124,10 @@ def populate(db):
         ("Chicken", "kg", 3, 0.4, 650, "Freezer", 25),
         ("Flour", "kg", 4, 0.3, 100, "Pantry", 0),
         ("Cooking oil", "L", 0.3, 0.15, 320, "Pantry", 0),
+        ("Maize flour", "kg", 4, 0.28, 112, "Pantry", 0),
+        ("Sukuma wiki", "kg", 1.3, 0.18, 90, "Kitchen", 3),
+        ("Dish soap", "L", 0.18, 0.045, 260, "Sink", 0),
+        ("Hand wash", "L", 0.7, 0.035, 450, "Bathroom", 0),
         ("Laundry liquid", "L", 2, 0.09, 380, "Laundry", 0),
     ]:
         it = Item(
@@ -119,36 +138,50 @@ def populate(db):
             reorder_qty=rate * 5,
             location=room,
             last_price=price,
-            category="supplies" if room == "Laundry" else "food",
+            category="soap" if room in ("Laundry", "Bathroom", "Sink") else "food",
             expiry_date=day(life) if life else None,
         )
         db.add(it)
         db.flush()
         if life:
             batches.add(db, it, qty, day(life))
-        for n in range(59, -1, -1):
+
+        def demand(n):
+            factor = (0.8, 1.1, 0.95, 1.25, 0.75, 1.15, 1.0)[(n + it.id) % 7]
+            if 18 <= n <= 20:
+                factor *= 1.5
+            if 40 <= n <= 44:
+                factor *= 0.45
+            if room == "Laundry":
+                factor = 3.5 if day(-n).weekday() in (2, 5) else 0
+            return round(rate * factor, 3) if unit != "pcs" else round(rate * factor)
+
+        for n in range(89, -1, -1):
             ts = now() - timedelta(days=n)
             if n % 5 == 4:
                 p = 90 if name == "Milk" and n > 4 else price
                 db.add(
                     Movement(
                         item_id=it.id,
-                        delta=5 * rate,
+                        delta=sum(demand(n - k) for k in range(5)),
                         unit_price=p,
                         ts=ts - timedelta(minutes=10),
                         reason="restock",
                         user_id=2,
                     )
                 )
-            db.add(
-                Movement(
-                    item_id=it.id,
-                    delta=-rate,
-                    ts=ts,
-                    reason="waste" if name == "Tomatoes" and n in (2, 16) else "use",
-                    user_id=2,
+            if demand(n):
+                db.add(
+                    Movement(
+                        item_id=it.id,
+                        delta=-demand(n),
+                        ts=ts,
+                        reason="waste"
+                        if name == "Tomatoes" and n in (2, 16, 46)
+                        else "use",
+                        user_id=2,
+                    )
                 )
-            )
     for i, (name, ingredients) in enumerate(
         [
             (
@@ -169,15 +202,64 @@ def populate(db):
             )
         )
     db.flush()
+    db.add(
+        Recipe(
+            id=4,
+            name="Our Sunday ugali",
+            servings=5,
+            ingredients=[{"item": "maize flour", "qty": 0.55}],
+        )
+    )
+    db.flush()
+    for id, steps, cue, extras, minutes in [
+        (
+            1,
+            "Brown the spiced chicken and tomatoes.\nAdd rice and water. Simmer covered until cooked.\nRest before serving.",
+            "Separate grains, with no excess liquid.",
+            "Water, pilau masala, onions and salt",
+            45,
+        ),
+        (
+            2,
+            "Soften diced tomatoes in oil.\nAdd beaten eggs and cook until set.",
+            "Set centre, soft edges.",
+            "Salt and coriander",
+            12,
+        ),
+        (
+            3,
+            "Whisk the eggs with milk.\nFold in the flour and rest the batter.\nCook thin rounds on both sides.",
+            "Light and flexible.",
+            "A little oil for the pan",
+            25,
+        ),
+        (
+            4,
+            "Bring the water to a boil in our heavy sufuria.\nSprinkle in a handful of flour and stir until smooth.\nFold in the rest in stages with the mwiko.\nLower the heat, cover briefly, then fold and turn out.",
+            "Firm enough to hold its shape, still soft enough to pinch. Keep a little hot water aside.",
+            "1.2 L water",
+            20,
+        ),
+    ]:
+        db.add(
+            Method(
+                recipe_id=id,
+                steps=steps,
+                cue=cue,
+                extras=extras,
+                minutes=minutes,
+                author=4,
+            )
+        )
     for i in range(7):
-        for meal, rid in [("breakfast", 2 + i % 2), ("dinner", 1)]:
+        for meal, rid in [("breakfast", 2 + i % 2), ("dinner", [1, 4, 2][i % 3])]:
             db.add(MealPlan(on_date=day(i), meal=meal, recipe_id=rid, servings=5))
     for i, name in enumerate(
         ["Water balcony plants", "Change guest linen", "Clean kitchen"], 1
     ):
         db.add(Chore(id=i, name=name))
         db.flush()
-        for n in range(0 if i == 1 else 1, 8):
+        for n in range(0 if i == 1 else 1, 90):
             db.add(ChoreLog(chore_id=i, on_date=day(-n), user_id=2))
     for i, (name, cost, due) in enumerate(
         [("Fibre", 4200, 1), ("Water", 2350, 4), ("Estate service", 8500, 15)], 1
@@ -186,7 +268,7 @@ def populate(db):
             Bill(id=i, name=name, amount=cost, next_due=day(due), due_day=day(due).day)
         )
         db.flush()
-        for n in [30, 60]:
+        for n in [30, 60, 90]:
             db.add(BillPayment(bill_id=i, amount=cost, paid_on=day(due - n), user_id=1))
     db.add(
         Appliance(
@@ -256,7 +338,64 @@ def populate(db):
             delivery=80,
             loss=1,
         )
-    record("utilities", "Electricity", unit="kWh", quantity=230, hours=30, rate=27)
+    from app.utilities import local_now
+
+    stamp = local_now().replace(second=0, microsecond=0) - timedelta(minutes=10)
+    power = 17.6
+    water = 134.7
+    for n in range(90):
+        t = stamp - timedelta(days=n)
+        db.add(
+            UtilityEvent(
+                service="water", kind="reading", at=t, units=round(water, 3), actor=1
+            )
+        )
+        db.add(
+            UtilityEvent(
+                service="electricity",
+                kind="balance",
+                at=t,
+                units=round(power, 2),
+                actor=1,
+            )
+        )
+        use = [6.8, 7.1, 6.3, 8.6, 9.1, 7.4, 6.9][n % 7]
+        power += use
+        water -= 0.91 if n == 0 else [0.54, 0.47, 0.5, 0.61, 0.45, 0.52, 0.46][n % 7]
+        if power > 85 and n < 89:
+            power -= 75
+            db.add(
+                UtilityEvent(
+                    service="electricity",
+                    kind="load",
+                    at=t - timedelta(hours=3),
+                    units=75,
+                    amount=2025,
+                    actor=1,
+                )
+            )
+    for n in [26, 56, 86]:
+        db.add(
+            UtilityEvent(
+                service="water",
+                kind="payment",
+                at=stamp - timedelta(days=n),
+                amount=2350,
+                actor=1,
+                bill_id=2,
+            )
+        )
+    for person, title, place in [
+        (3, "Collect visiting family", "Station"),
+        (4, "Prepare dinner for five", "Kitchen"),
+        (5, "Confirm guest checklist", "Guest suite"),
+        (6, "Pack activity bags", "Playroom"),
+        (7, "Check drip irrigation", "Garden"),
+        (8, "Confirm Sunday lunch", "Dining room"),
+        (9, "Check soap dispensers", "Bathroom"),
+        (10, "Inspect cupboard hinge", "Kitchen"),
+    ]:
+        record("tasks", title, 0, "open", staff=person, place=place)
     record("vehicles", "Family car", -1, km=235, fuel=20, amount=3600, next=str(day(9)))
     record("assets", "Fridge", 12, place="Kitchen", amount=85000, serial="SIM-A")
     record(

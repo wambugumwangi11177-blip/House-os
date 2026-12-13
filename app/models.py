@@ -241,3 +241,32 @@ class Routine(Base):
     interval: Mapped[int]
     due: Mapped[date]
     enabled: Mapped[bool] = mapped_column(default=True)
+
+
+class UtilityEvent(Base):
+    """Nairobi wall time. Quantities in kWh or cubic metres. No raw SMS or token."""
+
+    __tablename__ = "utility_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    service: Mapped[str] = mapped_column(String(16), index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    units: Mapped[Optional[float]] = mapped_column(Float)
+    amount: Mapped[Optional[float]] = mapped_column(Float)
+    bill_id: Mapped[Optional[int]] = mapped_column(ForeignKey("bills.id"))
+    actor: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    source: Mapped[str] = mapped_column(String(12), default="manual")
+    void: Mapped[bool] = mapped_column(Boolean, default=False)
+    fingerprint: Mapped[Optional[str]] = mapped_column(String(64), unique=True)
+
+
+class Method(Base):
+    __tablename__ = "recipe_methods"
+    recipe_id: Mapped[int] = mapped_column(ForeignKey("recipes.id"), primary_key=True)
+    steps: Mapped[str] = mapped_column(String(5000), default="")
+    cue: Mapped[str] = mapped_column(String(500), default="")
+    extras: Mapped[str] = mapped_column(String(1000), default="")
+    minutes: Mapped[int] = mapped_column(default=0)
+    origin: Mapped[str] = mapped_column(String(24), default="Household")
+    parent: Mapped[Optional[int]] = mapped_column(ForeignKey("recipes.id"))
+    author: Mapped[int] = mapped_column(ForeignKey("users.id"))

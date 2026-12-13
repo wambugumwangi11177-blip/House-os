@@ -97,7 +97,37 @@ def handle(s, question: str, cloud=False) -> dict:
 
         intent = classify(q)
         answer = None
-        if intent == "finance":
+        services = [
+            name
+            for name, terms in (
+                (
+                    "electricity",
+                    ("electricity", "kwh", "stima", "tokens", "power usage"),
+                ),
+                ("water", ("water", "maji")),
+            )
+            if any(t in q for t in terms)
+        ]
+        if services and not any(
+            term in q for term in ("due", "overdue", "recipe", "cook")
+        ):
+            from app.utilities import summarize
+
+            notes = []
+            for name in services:
+                d = summarize(s, name)
+                units = "litres" if name == "water" else "kWh"
+                daily = d["daily"]
+                note = f"{name.title()} · KES {d['paid']:,.2f} in utility entries this month. "
+                if daily is None:
+                    note += "Add comparable meter readings spanning at least one day to measure usage."
+                else:
+                    note += f"{daily * (1000 if name == 'water' else 1):g} {units}/day over {d['span']} observed days."
+                    if d["cover"] is not None:
+                        note += f" About {d['cover']} days of prepaid units left."
+                notes.append(note + " " + " ".join(d["alerts"]))
+            answer = "\n".join(notes)
+        elif intent == "finance":
             answer = f"Recorded over 30 days · KES {report['total']:,.2f}. Unpriced restocks excluded · {report['missing']}."
         elif intent == "stock":
             answer = "\n".join(

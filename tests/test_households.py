@@ -243,3 +243,153 @@ def test_shelf_barcode():
         result=c.post(url,headers=h,json=data).json()
         assert result["method"]=="barcodes" and result["matches"][0]["name"]=="Coffee"
         assert c.get("/api/items",headers=h).json()[0]["qty"]==3
+
+
+def test_readings_and_payments():
+    from datetime import timedelta
+    from app.utilities import local_now
+
+    with TestClient(app) as c:
+        h = headers(create(c, "Meters"))
+        end = local_now().replace(second=0, microsecond=0)
+
+        def record(service, kind, days, units=None, **extra):
+            at = (end - timedelta(days=days)).isoformat()
+            return c.post(
+                "/api/utilities",
+                headers=h,
+                json=dict(
+                    service=service,
+                    kind=kind,
+                    units=units,
+                    at=at,
+                    key=service + kind + at,
+                    **extra,
+                ),
+            )
+
+        record("water", "reading", 2, 100).raise_for_status()
+        record("water", "reading", 0, 101.2).raise_for_status()
+        record("electricity", "balance", 2, 12).raise_for_status()
+        record(
+            "electricity", "load", 1, 35, amount=1000, reference="DEMOTEST99"
+        ).raise_for_status()
+        record("electricity", "balance", 0, 33).raise_for_status()
+        assert (
+            record(
+                "water", "payment", 0, amount=1000, reference="demotest99"
+            ).status_code
+            == 409
+        )
+        d = c.get("/api/utilities", headers=h).json()
+        assert d["water"]["daily"] == 0.6
+        assert d["electricity"]["daily"] == 7
+        assert d["electricity"]["cover"] == 4.7
+        assert c.get("/api/tools/report", headers=h).json()["total"] == 1000
+        assert (
+            record("electricity", "payment", 0, amount=25, token="raw").status_code
+            == 422
+        )
+
+
+def test_utility_bill_link_and_family_methods():
+    from app.utilities import local_now
+
+    with TestClient(app) as c:
+        demo = c.post("/api/demo").json()
+        assert len(demo) == 11
+        owner, chef = headers(demo["owner"]), headers(demo["chef"])
+        assert c.get("/api/utilities", headers=chef).status_code == 403
+        assert (
+            c.get("/api/utilities", headers=headers(demo["helper"])).status_code == 403
+        )
+        d = c.get("/api/utilities", headers=owner).json()
+        assert len(d["water"]["intervals"]) == 89
+        bill = next(
+            x
+            for x in c.get("/api/bills", headers=owner).json()["bills"]
+            if x["name"] == "Water"
+        )
+
+        def cost():
+            return c.get("/api/tools/report", headers=owner).json()["total"]
+
+        old = cost()
+        payment = dict(
+            key="test-water-bill",
+            service="water",
+            kind="payment",
+            at=local_now().isoformat(),
+            bill_id=bill["id"],
+            amount=bill["amount"],
+            due=bill["next_due"],
+        )
+        c.post("/api/utilities", headers=owner, json=payment).raise_for_status()
+        assert c.post("/api/utilities", headers=owner, json=payment).status_code == 409
+        assert round(cost() - old, 2) == 2350
+        original = next(
+            x for x in c.get("/api/recipes", headers=chef).json() if x["id"] == 4
+        )
+        data = dict(
+            name="Soft ugali",
+            parent=4,
+            key="soft-ugali-01",
+            servings=5,
+            steps="Fold slowly",
+            ingredients=original["ingredients"],
+        )
+        created = c.post("/api/recipes/notebook", headers=chef, json=data)
+        created.raise_for_status()
+        rs = c.get("/api/recipes", headers=owner).json()
+        assert original in rs
+        assert next(x for x in rs if x["id"] == created.json()["id"])["parent"] == 4
+        plan = c.post(
+            "/api/tools/cook",
+            headers=chef,
+            json=dict(
+                recipe_id=created.json()["id"], servings=10, key="soft-ugali-use"
+            ),
+        ).json()
+        assert plan["needs"][0]["need"] == 1.1
+        soap = next(
+            x
+            for x in c.get("/api/items", headers=chef).json()
+            if x["category"] != "food"
+        )
+        data.update(name="Invalid", ingredients=[dict(item=soap["name"], qty=1)])
+        assert (
+            c.post("/api/recipes/notebook", headers=chef, json=data).status_code == 422
+        )
+
+
+def test_recipe_drafts_require_review(monkeypatch):
+    from orchestration import llm
+
+    with TestClient(app) as c:
+        h = headers(create(c, "Kitchen"))
+        c.post(
+            "/api/items",
+            headers=h,
+            json=dict(name="Maize flour", category="food", qty=5, unit="kg"),
+        ).raise_for_status()
+        monkeypatch.setattr(llm, "enabled_for", lambda db: True)
+        body = dict(style="Creative", request="Ugali")
+        draft = dict(
+            name="Squares",
+            servings=4,
+            ingredients=[dict(item="Maize flour", qty=0.4)],
+            steps="Fold, slice and crisp.",
+        )
+        monkeypatch.setattr(llm, "ask", lambda *args: dict(proposals=[draft]))
+        assert (
+            c.post("/api/recipes/idea", headers=h, json=body).json()["origin"]
+            == "AI draft"
+        )
+        assert not c.get("/api/recipes", headers=h).json()
+        draft["ingredients"][0]["item"] = "unknown"
+        assert c.post("/api/recipes/idea", headers=h, json=body).status_code == 422
+        assert c.get("/api/items", headers=h).json()[0]["qty"] == 5
+        q = c.post(
+            "/api/ask", headers=h, json={"question": "Water and electricity usage?"}
+        ).json()
+        assert "Water" in q["answer"] and "Electricity" in q["answer"]

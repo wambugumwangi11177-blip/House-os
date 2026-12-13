@@ -28,13 +28,17 @@ self.addEventListener("notificationclick", (e) => {
 });
 
 // Offline shell only. Never cache credentials, API results or private downloads.
-const shell = "house-shell-v1",
+const shell = "house-shell-v2",
   assets = [
     "/",
     "/index.html",
     "/operations.js",
     "/plus.js",
     "/storage.js",
+    "/meters.js",
+    "/today.js",
+    "/kitchen.js",
+    "/home.svg",
     "/ui.css",
   ];
 self.addEventListener("install", (e) =>

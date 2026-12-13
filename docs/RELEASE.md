@@ -11,7 +11,7 @@ Open [Acacia House](https://house-web-production-c88c2197.up.railway.app/?demo=1
 3. Switch to owner. Review the KES 450 transport claim in **Inbox**. See how approval changes **Steward → Finance**. Compare prices and check the activity timeline.
 4. Use **Scenarios** to preview a guest meal. Send the proposal to the inbox, then approve to generate tasks and shopping shortfalls. A shopping draft still needs its own approval.
 
-The demo uses 60 days of sample transactions. Switching roles preserves the sample. Refresh creates a fresh copy. Each session is isolated from the registry, jobs and backups. Sessions last up to one hour on one process, with the oldest evicted above 32. Restarting the server clears sessions. Uploads, provider messaging and live account administration are disabled there.
+The demo uses 90 days of sample activity. Switching roles preserves the sample. Refresh creates a fresh copy. Each session is isolated from the registry, jobs and backups. Sessions last up to one hour on one process, with the oldest evicted above 32. Restarting the server clears sessions. Uploads, provider messaging and live account administration are disabled there.
 
 ## Scope and limits
 
@@ -60,3 +60,11 @@ Configure server variables privately, never in public source code. Automation re
 ## Verification
 
 Run `python -m pytest -q` on an isolated development checkout. The test configuration creates a SQLite test database. Production uses PostgreSQL. Install Tesseract for local receipt OCR. The Docker image includes it. See the running server's `/docs` for the current API, including `/api/work`, `/api/tools` and `/api/demo`.
+
+### Today, meters and the family kitchen
+
+The demo role selector switches among 11 views. Dashboard order, hidden cards and theme are browser preferences. More opens the full permitted directory. Forecasts distinguish recorded usage, simulations and projected costs.
+
+Owners can log cumulative meter totals, prepaid balances, credited units and payments. Log every load between balances. The first reading starts a baseline. A replacement meter needs a reset. Compare like readings covering at least a day. Message extraction runs in the browser. Receipt photos in private homes go to the server for OCR. Check the amount, timestamp, type and units before confirming. Link an existing scheduled bill here or reconcile it separately, never both.
+
+Family recipes preserve the original when saving a variation. Write ingredients in household measures or link a food stock item in its recorded unit. Free text measures stay at the original serving count. Cooking requires a separate confirmation. Practical and Creative rank local recipes by availability. AI drafts require a ready device model or a configured cloud provider. Review the draft before saving. An idea cannot deduct stock.

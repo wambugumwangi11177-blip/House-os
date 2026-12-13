@@ -439,7 +439,7 @@ views.steward = async () => {
       line("Unpriced restocks", d.missing) +
       line("Waste at recent prices", money(d.waste)) +
       message(
-        "Includes priced restocks, paid bills and approved expense claims. Do not claim a purchase already logged elsewhere.",
+        "Includes priced restocks, utility payments, paid bills and approved expense claims. Do not claim a purchase already logged elsewhere.",
       ) +
       Object.entries(d.paid)
         .map(
@@ -488,7 +488,7 @@ views.steward = async () => {
         )
         .join("") +
       block(
-        "Ingredient cost per serving",
+        "Tracked ingredient cost per serving",
         d.recipes
           .map(([n, c, m]) =>
             line(n, money(c) + (m ? " · " + m + " missing prices" : "")),
@@ -565,12 +565,20 @@ views.planner = async () => {
           "recipe",
           "Demand model",
           option("0", "Whole stay · usage history") +
-            recipes.map((x) => option(x.id, "One meal · " + x.name)).join(""),
+            recipes
+              .filter((x) => x.ingredients.length)
+              .map((x) => option(x.id, "One meal · " + x.name))
+              .join(""),
         ) +
         field("note", "Special instructions", "text", "", 'maxlength="300"'),
       "Preview plan",
     ) +
     '<div id="scenario"></div>';
+  if (window.guestCount) {
+    $("[name=mode]").value = "Guests";
+    $("[name=people]").value = window.guestCount;
+    window.guestCount = null;
+  }
   $("form").oninput = () => ($("#scenario").innerHTML = "");
 };
 async function simulate(d, f) {
@@ -580,7 +588,16 @@ async function simulate(d, f) {
     p.basis,
     p.tasks.map(message).join("") +
       p.bills.map((v) => line("Bill due", v)).join("") +
-      p.lines.map((l) => line(l.name, l.qty + " " + l.unit)).join("") +
+      p.coverage
+        .map((x) =>
+          line(
+            x.name + " · " + x.required + " " + x.unit + " needed",
+            x.usable +
+              " usable · " +
+              (x.shortage ? "short " + x.shortage : "covered"),
+          ),
+        )
+        .join("") +
       line("Estimated purchases", money(p.total)) +
       message(
         p.unknown
@@ -741,13 +758,16 @@ views.capture = async () => {
         "Save details",
       ),
     cook: () =>
-      recipes.length
+      recipes.some((x) => x.ingredients.length)
         ? dataForm(
             "cookPreview",
             selectField(
               "recipe_id",
               "Recipe",
-              recipes.map((r) => option(r.id, r.name)).join(""),
+              recipes
+                .filter((x) => x.ingredients.length)
+                .map((r) => option(r.id, r.name))
+                .join(""),
             ) +
               field("servings", "Servings", "number", 4) +
               field(
@@ -832,6 +852,11 @@ async function startDemo() {
 }
 function switchDemo(k) {
   const u = sample[k];
+  requestedDish = 0;
+  stockFocus = "All";
+  window.guestCount = null;
+  cookbook = [];
+  loggingId = 0;
   Object.assign(S, {
     token: u.token,
     code: u.household,
@@ -847,7 +872,16 @@ function switchDemo(k) {
 }
 function demoRibbon() {
   if (!S.demo) return "";
-  return `<section class="ribbon"><div class="between"><b>Demo · ${owner() ? "Owner" : "Helper"}</b><a href="/">Exit demo</a></div><small>Fictional household · Refresh to reset. Use sample details only.</small><div class="btns"><button onclick="switchDemo('${owner() ? "helper" : "owner"}')">Switch to ${owner() ? "helper" : "owner"}</button>${btn("orders", owner() ? "Review orders" : "Receive delivery")}${owner() ? btn("steward", "See forecasts") : btn("inbox", "My work")}</div></section>`;
+  return `<section class="ribbon"><b>Demo</b><select aria-label="Demo role" onchange="switchDemo(this.value)">${Object.entries(
+    sample,
+  )
+    .map(
+      ([k, u]) =>
+        `<option value="${k}" ${u.role === S.role ? "selected" : ""}>${esc(u.role)}</option>`,
+    )
+    .join(
+      "",
+    )}</select><button onclick="switchDemo('${owner() ? "helper" : "owner"}')">Switch to ${owner() ? "helper" : "owner"}</button><a href="/">Exit demo</a><small>Fictional home · Use sample details only · Refresh to reset</small></section>`;
 }
 const pendingRecords = new Map();
 function renderPending() {

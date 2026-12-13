@@ -4,7 +4,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from sqlalchemy import select
 from app.db import now
-from app.models import Entry, Item, Audit, Movement, BillPayment, Recipe
+from app.models import UtilityEvent, Entry, Item, Audit, Movement, BillPayment, Recipe
 from execution import settings, bills, usage
 
 
@@ -140,7 +140,13 @@ def analyze(db, days=30):
                 missing += 1
             else:
                 value = m.delta * m.unit_price
-                paid["Groceries"] += value
+                paid[
+                    "Kitchen"
+                    if it.category == "food"
+                    else "Cleaning"
+                    if it.category in ("soap", "supplies")
+                    else "Other stock"
+                ] += value
                 trend[str((m.ts).date())] += value
                 prices.setdefault(it.name, []).append(m.unit_price)
     for name, vals in prices.items():
@@ -152,6 +158,16 @@ def analyze(db, days=30):
                     "history",
                 ]
             )
+    for event in db.scalars(
+        select(UtilityEvent).where(
+            UtilityEvent.void.is_(False),
+            UtilityEvent.bill_id.is_(None),
+            UtilityEvent.amount.is_not(None),
+            UtilityEvent.at >= first,
+        )
+    ):
+        paid[event.service.title()] += event.amount
+        trend[str(event.at.date())] += event.amount
     for bill in db.scalars(
         select(BillPayment).where(BillPayment.paid_on.between(first, today))
     ):
@@ -192,6 +208,8 @@ def analyze(db, days=30):
     forecast.sort(key=lambda x: x["cover"] if x["cover"] is not None else 1e9)
     recipes = []
     for rec in db.scalars(select(Recipe)):
+        if not rec.ingredients:
+            continue
         unknown = [
             i["item"]
             for i in rec.ingredients
