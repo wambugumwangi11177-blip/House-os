@@ -15,6 +15,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from pydantic import BaseModel, Field, ConfigDict, FiniteFloat
 from sqlalchemy import select, text
 
+from app.routes_plus import r as plus_router
 from app.routes_tools import r as tools_router, check_order
 from app.routes_work import r as work_router
 from app import households
@@ -505,12 +506,13 @@ def prep_plan(b: PrepIn, db=Depends(get_db), u=Depends(current_user)):
 
 # ---------- ask dashboard ----------
 class AskIn(BaseModel):
+    cloud: bool = False
     question: str
 
 
 @api.post("/ask")
 def ask(b: AskIn, db=Depends(get_db), u=Depends(owner_only)):
-    out = ask_flow.handle(db, b.question[:500])
+    out = ask_flow.handle(db, b.question[:500], b.cloud)
     db.commit()
     return out
 
@@ -520,6 +522,7 @@ def sample_home():
     from app.demo import start
     return start()
 
+app.include_router(plus_router)
 app.include_router(api)
 app.include_router(work_router)
 app.include_router(tools_router)

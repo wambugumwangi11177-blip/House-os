@@ -221,3 +221,23 @@ class Operation(Base):
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     actor_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class Attendance(Base):
+    __tablename__="attendance"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    staff: Mapped[int] = mapped_column(ForeignKey("users.id"),index=True)
+    started: Mapped[datetime] = mapped_column(DateTime,default=now)
+    ended: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    active_user: Mapped[Optional[int]] = mapped_column(unique=True)
+
+
+class Routine(Base):
+    __tablename__="routines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(100))
+    place: Mapped[str] = mapped_column(String(100))
+    staff: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    interval: Mapped[int]
+    due: Mapped[date]
+    enabled: Mapped[bool] = mapped_column(default=True)

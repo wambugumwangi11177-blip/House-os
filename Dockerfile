@@ -1,5 +1,5 @@
 FROM postgres:18-bookworm
-RUN apt-get update && apt-get install -y --no-install-recommends python3-venv ca-certificates tesseract-ocr \
+RUN apt-get update && apt-get install -y --no-install-recommends python3-venv ca-certificates tesseract-ocr libstdc++6 \
     && rm -rf /var/lib/apt/lists/* && python3 -m venv /opt/house
 ENV PATH="/opt/house/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /srv/house

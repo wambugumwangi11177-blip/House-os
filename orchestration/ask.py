@@ -70,7 +70,7 @@ def _fallback(snap: dict, note: str = "") -> str:
     return " ".join(parts) + note
 
 
-def handle(s, question: str) -> dict:
+def handle(s, question: str, cloud=False) -> dict:
     snap = snapshot(s)
     q = question.casefold()
     if any(x in q for x in ("preference", "memory", "remember", "house rule")):
@@ -89,25 +89,58 @@ def handle(s, question: str) -> dict:
             rejected=[],
             mode="rules",
         )
-    if s.info.get("home") or not llm.available():
+    if not cloud or not llm.enabled_for(s):
         from execution.insights import analyze
 
         report = analyze(s)
+        from execution.intelligence import classify
+
+        intent = classify(q)
         answer = None
-        if any(x in q for x in ("spend", "spent", "cost", "budget", "pesa")):
+        if intent == "finance":
             answer = f"Recorded over 30 days · KES {report['total']:,.2f}. Unpriced restocks excluded · {report['missing']}."
-        elif any(x in q for x in ("forecast", "last", "running out", "restock")):
+        elif intent == "stock":
             answer = "\n".join(
                 f"{x['name']} · {x['cover']} days remaining"
                 for x in report["forecast"][:8]
                 if x["cover"] is not None
             )
-        elif any(x in q for x in ("agenda", "calendar", "schedule")):
+        elif intent == "agenda":
             answer = (
                 "\n".join(
                     day + " · " + title for day, title, _ in report["events"][:10]
                 )
                 or "No dates coming up in the household book."
+            )
+        elif intent == "bills":
+            answer = (
+                "\n".join(
+                    f"{x['name']} · KES {x['amount']:,.2f} · {x['due']}"
+                    for x in snap["bills_due_7d"]
+                )
+                or "No bills due within seven days."
+            )
+        elif intent == "vendors":
+            answer = (
+                "\n".join(
+                    f"{name} · {rows[0]['vendor']} · KES {rows[0]['cost']}"
+                    for name, rows in report["quotes"].items()
+                )
+                or "Add price quotes to compare suppliers."
+            )
+        elif intent == "work":
+            c = snap["chores_today"]
+            answer = f"Today · {c['done']} of {c['due']} chores complete."
+        elif intent == "food":
+            answer = (
+                "In stock for · " + ", ".join(snap["can_cook_now"])
+                if snap["can_cook_now"]
+                else "No complete recipe in stock."
+            )
+        elif intent == "expiry":
+            answer = (
+                ", ".join(snap["expiring_3d"])
+                or "No dated stock expiring within three days."
             )
         if answer:
             return dict(answer=answer, staged=[], rejected=[], mode="rules")
@@ -128,7 +161,10 @@ def handle(s, question: str) -> dict:
             "rejected": [],
             "mode": "rules",
         }
-    staged, rejected = validator.stage(s, out["proposals"])
+    proposals = out.get("proposals")
+    staged, rejected = validator.stage(
+        s, proposals if isinstance(proposals, list) else []
+    )
     return {
         "answer": out["answer"],
         "staged": staged,

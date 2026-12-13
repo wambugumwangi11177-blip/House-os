@@ -153,3 +153,93 @@ def test_login_validation_does_not_echo_inputs():
         r=c.post("/api/login",json=body)
         assert r.status_code==422 and "12-character" in r.text
         assert body["pin"] not in r.text and body["household"] not in r.text
+
+
+def test_match_and_automation():
+    from datetime import date,timedelta
+    from execution.routines import materialize
+    p="/api/work/plus/"
+    today=date.today()
+    with TestClient(app) as c:
+        pair=c.post("/api/demo").json()
+        h,staff=headers(pair["owner"]),headers(pair["helper"])
+        bill=c.get("/api/bills",headers=h).json()["bills"][0]
+        pay=dict(bill_id=bill["id"],paid=str(today),due=bill["next_due"],amount=bill["amount"],reference="DEMO123456")
+        assert c.post(p+"reconcile",headers=staff,json=pay).status_code==403
+        assert c.post(p+"reconcile",headers=h,json=pay|dict(amount=10)).status_code==422
+        assert not c.post(p+"reconcile",headers=h,json=pay).json()["confirmed"]
+        pay["confirm"]=True
+        assert c.post(p+"reconcile",headers=h,json=pay).json()["confirmed"]
+        assert c.post(p+"reconcile",headers=h,json=pay).status_code==409
+        updated=next(x for x in c.get("/api/bills",headers=h).json()["bills"] if x["id"]==bill["id"])
+        assert c.post(p+"reconcile",headers=h,json=pay|dict(due=updated["next_due"])).status_code==409
+        c.post(p+"clock/in",headers=staff).raise_for_status()
+        assert c.post(p+"clock/in",headers=staff).status_code==409
+        assert c.get(p+"hours",headers=h).json()[0]["me"] is False
+        c.post(p+"clock/out",headers=staff).raise_for_status()
+        routine=dict(title="Check flowers",place="Outside",interval=1,staff=2,due=str(today),key="routine-key-1")
+        assert c.post(p+"routines",headers=h,json=routine).json()["created"]==1
+        task=next(x for x in c.get("/api/work",headers=staff).json()["entries"] if x["title"]==routine["title"])
+        with open_home(pair["owner"]["household"]) as db:
+            assert materialize(db,today+timedelta(days=1))==0
+            db.commit()
+        c.post(f"/api/work/entry/{task['id']}/complete",headers=staff).raise_for_status()
+        with open_home(pair["owner"]["household"]) as db:
+            assert materialize(db,today+timedelta(days=2))==1
+        assert c.get(p+"risk",headers=h).json()[0]["risk"]==100
+        path=c.post(p+"route",headers=h,json=[{"name":str(i),"lat":0,"lon":i} for i in [0,2,1]]).json()
+        assert path["order"][0]==path["order"][-1]=="0" and 444<path["km"]<445
+
+
+def test_provider_boundaries(monkeypatch):
+    from orchestration import llm
+    import httpx
+    called=[]
+    def fake(*args):
+        called.append(True)
+        return {"answer":"Mock response","proposals":[{"type":"delete_everything"}]}
+    monkeypatch.setenv("ANTHROPIC_API_KEY","dummy")
+    monkeypatch.setattr(llm,"ask",fake)
+    with TestClient(app) as c:
+        h=headers(create(c,"West"))
+        demo=headers(c.post("/api/demo").json()["owner"])
+        assert c.post("/api/ask",headers=h,json={"question":"bili"}).json()["mode"]=="rules"
+        assert c.post("/api/ask",headers=demo,json={"question":"test","cloud":True}).json()["mode"]=="rules"
+        assert not called
+        assert c.post("/api/ask",headers=h,json={"question":"test","cloud":True}).json()["mode"]=="rules"
+        monkeypatch.setenv("ALLOW_INVITED_AI","1")
+        out=c.post("/api/ask",headers=h,json={"question":"test","cloud":True}).json()
+        assert called and out["rejected"] and not out["staged"]
+        endpoint="/api/work/plus/checkout"
+        checkout=dict(checkout="ws_CO_SAMPLE")
+        for key in ("KEY","SECRET","SHORTCODE","PASSKEY"):monkeypatch.setenv("MPESA_"+key,"test")
+        assert c.post(endpoint,headers=h,json=checkout).status_code==403
+        assert c.post(endpoint,headers=demo,json=checkout).status_code==403
+        def mock(request):
+            assert request.url.host=="sandbox.safaricom.co.ke"
+            if request.method=="GET":return httpx.Response(200,json={"access_token":"test"})
+            return httpx.Response(200,json={"ResultCode":0,"CheckoutRequestID":checkout["checkout"]})
+        monkeypatch.delenv("MPESA_ENV",raising=False)
+        client=httpx.Client
+        monkeypatch.setattr(httpx,"Client",lambda **kw:client(transport=httpx.MockTransport(mock),**kw))
+        assert c.post(endpoint,headers=host(c),json=checkout).json()["status"]=="successful"
+
+
+def test_shelf_barcode():
+    import zxingcpp,io
+    from PIL import Image
+    code="1234567890128"
+    barcode=zxingcpp.create_barcode(code,zxingcpp.BarcodeFormat.EAN13)
+    pic=Image.frombytes("L",tuple(reversed(barcode.to_image(scale=3).shape)),bytes(barcode.to_image(scale=3)))
+    buf=io.BytesIO()
+    pic.save(buf,format="PNG")
+    data={"image":base64.b64encode(buf.getvalue()).decode()}
+    with TestClient(app) as c:
+        h=headers(create(c,"Shelf"))
+        it=c.post("/api/items",headers=h,json={"name":"Coffee","qty":3}).json()
+        c.put("/api/tools/reference/"+str(it["id"]),headers=h,json={"barcode":code}).raise_for_status()
+        url="/api/work/plus/shelf"
+        assert c.post(url,headers=headers(c.post("/api/demo").json()["owner"]),json=data).status_code==403
+        result=c.post(url,headers=h,json=data).json()
+        assert result["method"]=="barcodes" and result["matches"][0]["name"]=="Coffee"
+        assert c.get("/api/items",headers=h).json()[0]["qty"]==3

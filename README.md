@@ -62,7 +62,7 @@ Open http://localhost:8000. With `SEED_DEMO=1` you get demo items and logins Own
 | `OWNER_PIN`, `HELPER_PIN` | First-run PINs. Use distinct 6–12 digit strings. |
 | `TZ` | `Africa/Nairobi`, so chores and due dates roll over at local midnight. |
 | `SEED_DEMO` | `1` loads demo data (development only). |
-| `ANTHROPIC_API_KEY`, `MODEL` | Enables the Ask assistant. Without a key, Ask gives a rule-based summary. |
+| `ANTHROPIC_API_KEY`, `MODEL` | Enables optional cloud answers. Local intent classification works without a key. |
 | `DELIVERY_WHATSAPP`, `DELIVERY_URL` | Optional WhatsApp number and store link shown on approved orders. |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`, `PUBLIC_URL`, `CALL_TIMEOUT` | Boda calling. `PUBLIC_URL` must be your exact https domain. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Push notifications. Generate with `python -m app.vapid`. |
@@ -91,7 +91,7 @@ Each user taps the bell once on their phone. iPhone needs Share, then Add to Hom
 - No live rider tracking and no payment handling. Delivery is confirmed by the helper.
 - No Alembic migrations yet.
 - Photos are stored in the database (compressed to about 1024 px). Move to object storage if volume grows.
-- One owner and one helper per household. New homes use invitations from the original owner.
+- One owner and one helper per household, plus named team accounts. New homes use invitations from the original owner.
 - Tested with automated tests and a local server only. It has not been run against real Twilio, real push services or a real phone.
 
 ## Household access
@@ -102,4 +102,4 @@ The original home uses the public schema and a blank login code. Signed legacy s
 
 PostgreSQL requires CREATE SCHEMA. The registry and hashed invitations live in public. Each new home gets a schema containing all business tables. SQLAlchemy binds each session using the household in the signed session token. SQLite development stores additional homes in sibling files. Database operators have access to all schemas. Backups cover the entire PostgreSQL database, including the registry. Scheduled jobs run per home on a single always-on web replica. Future schema migrations must run against every schema.
 
-Twilio callbacks and deployment-wide paid credentials remain exclusive to the original home. Invited homes use manual shopping list sharing and the rules-based assistant. The application never sends their household records to the original owner's AI provider.
+Twilio callbacks and merchant checkout status are restricted to the original home. Invited homes use manual shopping list sharing and local answers by default. Hosting administrators may enable cloud questions for invited homes with ALLOW_INVITED_AI=1. Each question still requires the owner to select cloud processing.

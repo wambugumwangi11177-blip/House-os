@@ -10,6 +10,8 @@ from execution import appliances, bills, chores, expiry, notify, reorder
 
 
 def morning(s) -> dict:
+    from execution.routines import materialize
+    materialize(s,date.today())
     from execution import settings
 
     d = (

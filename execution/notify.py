@@ -51,3 +51,15 @@ def notify(s, roles, title: str, body: str, url: str = "/") -> int:
         elif res == "ok":
             sent += 1
     return sent
+
+
+def assignment(s, recipient_id):
+    if s.info.get("demo"):
+        return
+    for sub in s.scalars(select(PushSub).where(PushSub.user_id == recipient_id)):
+        try:
+            result=SEND(sub, {"title":"House OS", "body":"Sign in to review your inbox.", "url":"/"})
+            if result=="gone":
+                s.delete(sub)
+        except Exception:
+            log.warning("Assignment reminder unavailable")

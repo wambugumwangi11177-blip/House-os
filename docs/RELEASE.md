@@ -22,20 +22,40 @@ The demo uses 60 days of sample transactions. Switching roles preserves the samp
 | Shopping | Order ceilings, price requirements, weekly spend and pending commitments | Estimates depend on price coverage |
 | Suppliers | Delivered cost per usable unit, reliability, price changes | Same units required. No marketplace or live price feeds |
 | Food | Meal plans, guest scaling, recipe cost and confirmed deductions, yield, nutrition per portion | Nutrition and allergen inputs are manual |
-| Team | Nine named roles beyond owner and helper, assignments, shifts, leave, payroll estimates | No payroll remittance or attendance clock |
-| Handovers | Acknowledgements, messages, assignments, issue reports | No chat delivery service |
+| Team | Nine named roles beyond owner and helper, assignments, shifts, leave, payroll estimates | Attendance records start and end time. No payroll remittance |
+| Handovers | Acknowledgements, messages, assignments, issue reports | Generic device reminders for subscribed recipients. No external chat delivery service |
 | Property | Properties, rooms, asset register, repair versus replacement and servicing | Room lists within a home. Separate homes require separate sign-in |
-| Vehicles | Distance, fuel economy, cost per km and service dates | No GPS or route optimization |
+| Vehicles | Distance, fuel economy, cost per km and service dates | Optional GPS start and shortest straight-line round trip. No road or traffic feed |
 | Utilities | Consumption, watt-hour conversion and cost estimates | No meter integration |
-| Money | Claims, cash differences, monthly targets, renewals, 7 to 365 day reports and run rates | No M-Pesa, automatic transfers or audited accounts. Avoid recording the same purchase twice |
+| Money | Claims, cash differences, monthly targets, renewals, 7 to 365 day reports and run rates | Manual M-Pesa matches and optional merchant checkout status. No automatic transfers or audited accounts. Avoid recording the same purchase twice |
 | Family | Calendar, visits, requests and eleven scenario modes | Forecasts use recorded usage or one recipe |
-| Records | Document references, due dates, private file downloads, household guide and preferences | Files in household database. No separate end-to-end vault encryption |
+| Records | Document references, due dates, private file downloads, household guide and preferences | Optional client-side passphrase encryption for new document attachments. Metadata remains readable |
 | Emergencies | Shared contact directory and urgent issue records | No emergency dispatch |
-| Steward | Rule-based briefing, pricing, consumption, activity, cash, inventory and scheduling checks | AI proposals require the hosting home's configured Anthropic integration. Validated drafts still require approval |
-| Capture | English and Kiswahili stock phrases, browser speech and barcode support, receipt text extraction and checked totals | Browser capabilities vary. Verify OCR manually. No automatic shelf counting |
-| Automation | Observe, Recommend and Prepare morning routines, optional device reminders | Existing Twilio dispatch restricted to a configured hosting home. WhatsApp links require user action |
-| Connectivity | Already open tasks, handovers, messages and incidents can wait in the tab when offline | Send manually after reconnecting. No durable offline database |
+| Steward | Rule-based briefing, pricing, consumption, activity, cash, inventory and scheduling checks | Local question classification and probabilistic forecasts. Optional on-device AI and explicitly selected cloud requests. Validated drafts still require approval |
+| Capture | English and Kiswahili stock phrases, browser speech and barcode support, receipt text extraction and checked totals | Browser capabilities vary. Verify OCR manually. Shelf scan counts visible linked barcodes or matching printed stock names. Review quantities manually |
+| Automation | Observe, Recommend and Prepare morning routines, recurring assignments, optional device reminders | Existing Twilio dispatch restricted to a configured hosting home. WhatsApp links require user action |
+| Connectivity | Already open tasks, handovers, messages and incidents can wait in the tab when offline | Encrypted offline drafts survive refresh for up to seven days within the same session. Send before signing out. No offline copy of private API responses |
 | Administration | Invited households with separate data, hosting totals and job markers | No subscription billing or cross-household portfolio reporting |
+
+## New tools in All tools
+
+- **Automation** shows service configuration, the time clock and repeated assignments. A due routine starts immediately or during the 07:00 Nairobi check. An existing open task with the same person and title suppresses another copy. Pausing a routine leaves existing assignments intact. Completed hours exclude open shifts.
+- **Stock outlook** samples seven daily consumption values with replacement from the last 28 completed Nairobi days, 400 times per item. The risk figure counts simulated weeks where demand exceeds current stock. At least three logged use days and a week of history are required. Missing usage dates inside the observed window count as zero. Estimates vary and exclude upcoming deliveries, changes in occupancy and spoilage.
+- **M-Pesa** matches an existing outgoing payment to an active bill. Check payee and date independently. An exact amount and owner confirmation are required. A reference digest prevents reuse inside that household. A match posts one bill payment and advances its next due date. It never sends a payment. Optional Daraja status lookup is for the hosting merchant's own STK checkout IDs only. It cannot authenticate an outgoing receipt or mark bills paid.
+- **Shelf scan** works in private homes with a photo. Link numeric codes in Quick entry first. If no linked code is found, Tesseract searches for printed stock names. Verify actual amounts, especially for multi-packs and volume measurements. The demo uses sample suggestions. A reviewed count goes to the book without changing stock.
+- **Trip planner** orders up to ten locations for a round trip. Coordinates are supplied to the app for calculation only. Use a navigation service for road directions.
+- **Documents** can encrypt files before upload using AES-GCM and a key derived from a separate passphrase. Store the passphrase separately. The server cannot reset it. Titles, notes, other record fields, older files and attachments uploaded without a passphrase are outside this feature.
+- **Offline drafts** use a session-derived key in browser storage. Protect the device as anyone with the active session can use it. This is separate from document encryption. Reload after reconnecting, then select Send. Drafts cannot be recovered after the session ends.
+
+## Optional integrations
+
+Configure server variables privately, never in public source code. Automation reports presence of settings, not successful provider calls.
+
+| Service | Configuration |
+|---|---|
+| Ask | Local intent classification is the default. A ready browser language model enables a separate on-device button. Anthropic needs ANTHROPIC_API_KEY and optionally MODEL. ALLOW_INVITED_AI=1 also permits invited owners to select cloud processing for individual questions. The demo never submits cloud requests. |
+| M-Pesa | MPESA_KEY, MPESA_SECRET, MPESA_SHORTCODE and MPESA_PASSKEY enable the read-only merchant query. Sandbox by default. MPESA_ENV=production selects production. No collection or payout code runs. |
+| Reminders | HOUSE_JOBS=1 runs scheduled tasks. Push requires VAPID keys and individual device subscription. Twilio remains optional for the hosting account. |
 
 ## Verification
 

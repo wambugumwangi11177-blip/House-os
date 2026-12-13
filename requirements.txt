@@ -11,3 +11,4 @@ pywebpush
 cryptography
 boto3
 Pillow
+zxing-cpp>=3.2.2,<4

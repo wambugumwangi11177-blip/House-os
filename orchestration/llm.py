@@ -9,12 +9,17 @@ def available() -> bool:
 
 def ask(system: str, question: str, snapshot: dict) -> dict:
     import anthropic
-    msg = anthropic.Anthropic().messages.create(
-        model=os.getenv("MODEL", "claude-sonnet-5-5"),
+
+    msg = anthropic.Anthropic(timeout=25, max_retries=0).messages.create(
+        model=os.getenv("MODEL", "claude-haiku-5-5"),
         max_tokens=1000,
         system=system,
-        messages=[{"role": "user", "content":
-                   f"HOUSE SNAPSHOT:\n{json.dumps(snapshot, default=str)}\n\nQUESTION: {question}"}],
+        messages=[
+            {
+                "role": "user",
+                "content": f"HOUSE SNAPSHOT:\n{json.dumps(snapshot, default=str)}\n\nQUESTION: {question}",
+            }
+        ],
     )
     text = "".join(b.text for b in msg.content if b.type == "text").strip()
     text = re.sub(r"^```(?:json)?|```$", "", text, flags=re.M).strip()
@@ -22,4 +27,13 @@ def ask(system: str, question: str, snapshot: dict) -> dict:
         data = json.loads(text)
     except json.JSONDecodeError:
         return {"answer": text, "proposals": []}
-    return {"answer": str(data.get("answer", "")), "proposals": data.get("proposals") or []}
+    return {
+        "answer": str(data.get("answer", "")),
+        "proposals": data.get("proposals") or [],
+    }
+
+
+def enabled_for(db):
+    if db.info.get("demo") or not available():
+        return False
+    return not db.info.get("home") or os.getenv("ALLOW_INVITED_AI") == "1"

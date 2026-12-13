@@ -54,10 +54,16 @@
         }
         const j = await r.json().catch(() => ({}));
         if (p === "/login" && r.status === 422)
-          throw Error("Check the household code and PIN. Leave the code blank for the original home. Invited homes use the 12-character code issued at registration.");
+          throw Error(
+            "Check the household code and PIN. Leave the code blank for the original home. Invited homes use the 12-character code issued at registration.",
+          );
         if (!r.ok)
           throw new Error(
-            typeof j.detail === "string" ? j.detail : r.status===422 ? "Check the required fields, amounts and dates." : "Request failed",
+            typeof j.detail === "string"
+              ? j.detail
+              : r.status === 422
+                ? "Check the required fields, amounts and dates."
+                : "Request failed",
           );
         return j;
       }
@@ -131,7 +137,8 @@
           owner()
             ? (k !== "admin" || !S.code) &&
               (!S.demo || !["access", "settings", "bodas"].includes(k))
-            : ["home", "work", "inbox"].includes(k) ||
+            : (k === "automate" && S.role !== "guest") ||
+              ["home", "work", "inbox"].includes(k) ||
               (canStock() &&
                 [
                   "stock",
@@ -162,7 +169,7 @@
           location.href = "/";
           return;
         }
-        pendingRecords.clear();
+        clearOffline();
         localStorage.removeItem("t");
         localStorage.removeItem("r");
         S.token = null;
@@ -194,6 +201,20 @@
         submit.disabled = true;
         try {
           const pin = $("#p").value;
+          if (
+            !setup &&
+            $("#houseCode").value.trim() &&
+            !/^[a-f0-9]{12}$/i.test($("#houseCode").value.trim())
+          )
+            throw Error(
+              "Use the 12-character code from registration. For the original home, leave the code blank.",
+            );
+          if (
+            !setup &&
+            $("#n").value === "Team" &&
+            !$("#memberName").value.trim()
+          )
+            throw Error("Enter the team sign-in name.");
           if (pin !== $("#again").value) throw Error("The PINs do not match.");
           const data = { code: $("#secret").value.trim(), pin };
           if (mode === "register") data.label = $("#homeName").value.trim();
@@ -290,6 +311,20 @@
         f.disabled = true;
         try {
           const pin = $("#p").value;
+          if (
+            !setup &&
+            $("#houseCode").value.trim() &&
+            !/^[a-f0-9]{12}$/i.test($("#houseCode").value.trim())
+          )
+            throw Error(
+              "Use the 12-character code from registration. For the original home, leave the code blank.",
+            );
+          if (
+            !setup &&
+            $("#n").value === "Team" &&
+            !$("#memberName").value.trim()
+          )
+            throw Error("Enter the team sign-in name.");
           if (setup && pin !== $("#again").value)
             throw Error("The PINs do not match.");
           const r = await api(
@@ -830,13 +865,19 @@
       }
 
       views.ask = async () => {
+        const status = await plus("status");
         $("#v").innerHTML =
-          `<textarea id="q" rows="3" placeholder="How is the house doing? What can I cook tonight?"></textarea><button class="pri" onclick="askQ()">Ask</button><div id="ans"></div>`;
+          `${status.cloud ? '<label><input type="checkbox" id="cloud"> Ask Anthropic for this question. Shares your question, inventory, recipes, bill and household summary. Proposals require review.</label>' : message("Local mode · Try spending, vendors, bills, meals, chores or forecasts.")}
+<textarea id="q" rows="3" placeholder="How is the house doing? What can I cook tonight?"></textarea><button class="pri" onclick="askQ()">Ask</button><div id="deviceOption"></div><div id="ans"></div>`;
+        showDeviceOption();
       };
       async function askQ() {
         $("#ans").textContent = "Thinking…";
         try {
-          const r = await api("/ask", "POST", { question: $("#q").value });
+          const r = await api("/ask", "POST", {
+            question: $("#q").value,
+            cloud: !!$("#cloud")?.checked,
+          });
           $("#ans").innerHTML =
             `<small>${r.mode === "rules" ? "Household rules" : "AI suggestion"}</small><p>${esc(r.answer).replace(/\n/g, "<br>")}</p>` +
             (r.staged.length
@@ -846,7 +887,7 @@
               ? `<p class="bad"><small>${r.rejected.length} suggestion(s) blocked by the validator.</small></p>`
               : "");
         } catch (e) {
-          $("#ans").textContent = e.message;
+          if ($("#ans")) $("#ans").textContent = e.message;
         }
       }
       views.meals = async () => {
@@ -1208,11 +1249,16 @@
       };
     </script>
     <script src="/operations.js"></script>
+    <script src="/plus.js"></script>
+    <script src="/storage.js"></script>
     <script>
       if (new URLSearchParams(location.search).has("demo")) startDemo();
       else if (invitation) householdForm("register");
       else if (setupCode) signIn(true);
-      else render();
+      else {
+        render();
+        restoreOffline().catch(() => {});
+      }
     </script>
   </body>
 </html>

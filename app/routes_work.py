@@ -175,18 +175,24 @@ def create(b: Record, db=Depends(get_db), u=Depends(current_user)):
                 "image/jpeg": b"\xff\xd8",
                 "image/png": b"\x89PNG",
             }
+            if b.kind=="documents" and len(raw)>48:
+                magic["application/x-house-vault"]=b"HOS1"
             if (
                 mime not in magic
                 or not raw.startswith(magic[mime])
-                or len(raw) > 2000000
+                or len(raw) > (2000100 if mime=="application/x-house-vault" else 2000000)
             ):
                 raise ValueError
         except ValueError:
             raise HTTPException(422, "Choose a PDF, PNG or JPEG up to 2 MB")
         db.add(VaultFile(entry_id=e.id, mime=mime, data=raw))
-        e.data = d | {"attachment": True}
+        e.data = d | {"attachment": True,"encrypted":mime=="application/x-house-vault"}
     audit(db, u, "created", kind=e.kind, record=e.id, title=e.title)
     db.commit()
+    if e.assignee and e.assignee!=u.id and e.kind in {"tasks","shifts","messages","handover"}:
+        from execution.notify import assignment
+        assignment(db,e.assignee)
+        db.commit()
     return {"id": e.id, "state": state}
 
 

@@ -75,6 +75,7 @@ function entryCard(e, w) {
    .join("")}
  ${message(e.data.note || "")}
  ${(e.data.checklist || []).map((t) => message(t)).join("")}${(e.data.lines || []).map((l) => line(l.name, l.qty + " " + l.unit)).join("")}
+ ${e.data.encrypted ? '<label>Document passphrase<input id="unlock' + e.id + '" type="password" autocomplete="off"></label>' : ""}
  ${e.data.attachment ? `<button onclick="getFile(${e.id})">Download attachment</button>` : ""}
  <div class="btns">${e.actions.map((a) => `<button onclick="decideEntry(${e.id},'${a}',this)" class="${["approve", "acknowledge", "complete"].includes(a) ? "pri" : ""}">${a[0].toUpperCase() + a.slice(1)}</button>`).join("")}</div></article>`;
 }
@@ -83,8 +84,15 @@ async function getFile(id) {
     headers: { Authorization: "Bearer " + S.token },
   });
   if (!r.ok) return alert("File unavailable");
-  const blob = await r.blob(),
-    a = document.createElement("a");
+  let blob = await r.blob();
+  if (blob.type === vaultType) {
+    try {
+      blob = await unlockFile(blob, id);
+    } catch (e) {
+      return alert("Could not unlock. Check the document passphrase.");
+    }
+  }
+  const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = "record-" + id + "." + blob.type.split("/")[1];
   a.click();
@@ -147,7 +155,20 @@ function recordForm(k, w) {
           'accept="application/pdf,image/jpeg,image/png"',
         )
       : "";
-  return `<details class="card"><summary>Add record</summary>${dataForm("submitRecord", field("title", title) + field("due", due, "date", td()) + form + '<label>Notes<textarea name="note" maxlength="1200"></textarea></label>' + file, flow === "approve" ? "Submit for approval" : "Save record")}</details>`;
+  const vault =
+    k === "documents" && !S.demo
+      ? field(
+          "vault",
+          "Optional file passphrase · 12+ characters",
+          "password",
+          "",
+          "minlength=12 autocomplete=new-password",
+        ) +
+        message(
+          "With a passphrase, only the file is encrypted on this device. Metadata stays readable. Losing the passphrase makes recovery impossible.",
+        )
+      : "";
+  return `<details class="card"><summary>Add record</summary>${dataForm("submitRecord", field("title", title) + field("due", due, "date", td()) + form + '<label>Notes<textarea name="note" maxlength="1200"></textarea></label>' + file + vault, flow === "approve" ? "Submit for approval" : "Save record")}</details>`;
 }
 function readFile(file) {
   return new Promise((resolve, reject) => {
@@ -157,15 +178,20 @@ function readFile(file) {
     r.readAsDataURL(file);
   });
 }
-async function submitRecord({ title, due, file, ...data }, f) {
+async function submitRecord({ title, due, file, vault, ...data }, f) {
   if (file?.size > 2000000) throw Error("File exceeds 2 MB");
+  if (vault && !file?.size) throw Error("Choose a document to encrypt");
   const body = {
     kind: section,
     key: f.dataset.key,
     title,
     due,
     data,
-    file: file?.size ? await readFile(file) : null,
+    file: file?.size
+      ? vault
+        ? await lockFile(file, vault)
+        : await readFile(file)
+      : null,
   };
   if (
     !navigator.onLine &&
@@ -173,7 +199,7 @@ async function submitRecord({ title, due, file, ...data }, f) {
     !body.file &&
     ["tasks", "messages", "handover", "incidents"].includes(section)
   ) {
-    pendingRecords.set(body.key, body);
+    await saveOffline(body);
     f.reset();
     f.dataset.key = nonce();
     renderPending();
@@ -831,13 +857,13 @@ function renderPending() {
     ? block(
         "Waiting for connection",
         message(
-          "Held in this tab until you reload or sign out. Send once online.",
+          "Encrypted on this device for this session, up to seven days. Send before signing out.",
         ) +
           [...pendingRecords.values()]
             .map(
               (r) =>
                 line(r.kind, r.title) +
-                `<button onclick="syncEntry('${r.key}',this)">Send</button><button onclick="pendingRecords.delete('${r.key}');renderPending()">Discard</button>`,
+                `<button onclick="syncEntry('${r.key}',this)">Send</button><button onclick="discardOffline('${r.key}');renderPending()">Discard</button>`,
             )
             .join(""),
       )
@@ -847,16 +873,10 @@ async function syncEntry(key, b) {
   b.disabled = true;
   try {
     await api("/work", "POST", pendingRecords.get(key));
-    pendingRecords.delete(key);
+    discardOffline(key);
     render();
   } catch (e) {
     alert(e.message);
     b.disabled = false;
   }
 }
-window.addEventListener("beforeunload", (e) => {
-  if (pendingRecords.size) {
-    e.preventDefault();
-    e.returnValue = true;
-  }
-});
