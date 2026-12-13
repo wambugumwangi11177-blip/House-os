@@ -7,7 +7,8 @@ from threading import Lock
 import httpx
 
 MODELS = ("deepseek/deepseek-v4-flash", "qwen/qwen3.8-flash")
-ALTERNATE = "qwen/qwen3.5-35b-a3b"
+ALTERNATE = "qwen/qwen3.8-27b"
+RESERVE_MODEL = "qwen/qwen3-30b-a3b-instruct-2507"
 log = logging.getLogger("uvicorn.error")
 _lock = Lock()
 _day = None
@@ -51,7 +52,10 @@ def complete(model, system, question, snapshot):
         provider={
             "sort": "price",
             "data_collection": "deny",
-            "max_price": {"prompt": 0.20, "completion": 0.65},
+            "max_price": {
+                "prompt": 0.20,
+                "completion": 1.5 if model == ALTERNATE else 0.65,
+            },
         },
         messages=[
             {
@@ -63,7 +67,7 @@ def complete(model, system, question, snapshot):
         ],
         response_format={"type": "json_object"},
         reasoning={"effort": "none", "exclude": True},
-        max_tokens=1100,
+        max_tokens=680 if model == ALTERNATE else 1100,
     )
     response = httpx.post(
         "https://openrouter.ai/api/v1/chat/completions",
@@ -125,7 +129,12 @@ def routed(model, system, question, snapshot):
         # A 404 has no billable completion. Preserve the same price and privacy filters.
         if model != MODELS[1] or exc.response.status_code != 404:
             raise
-        return complete(ALTERNATE, system, question, snapshot)
+        try:
+            return complete(ALTERNATE, system, question, snapshot)
+        except httpx.HTTPStatusError as outage:
+            if outage.response.status_code != 404:
+                raise
+            return complete(RESERVE_MODEL, system, question, snapshot)
 
 
 def ask(system, question, snapshot, validate=None):

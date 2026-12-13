@@ -187,6 +187,20 @@ def sample_ideas():
         dict(name="tomatoes", unit="kg", available=1),
         dict(name="cooking oil", unit="L", available=0.3),
     ]
+    try:
+        from orchestration import directives
+
+        reply = llm.ask(
+            directives.load("ask_dashboard"),
+            "How much rice do we have?",
+            dict(items=[dict(name="Rice", qty=3, unit="kg")]),
+        )
+        if "3" in reply["answer"] and not reply["proposals"]:
+            llm.log.info("House AI answer validated %s", reply["model"])
+        else:
+            llm.log.warning("House AI answer did not match test inventory")
+    except Exception:
+        llm.log.warning("House AI answer unavailable")
     for model, style in zip(llm.MODELS, ("Practical", "Creative")):
         try:
             raw = llm.routed(
@@ -196,7 +210,9 @@ def sample_ideas():
                 + " ugali for four with a tomato side. Include maize flour as a tracked ingredient.",
                 dict(food=food),
             )
-            draft = checked(raw, {x["name"]: SimpleNamespace(**x) for x in food})
+            draft = checked(
+                raw, {x["name"]: SimpleNamespace(qty=x["available"]) for x in food}
+            )
             if not draft["ingredients"]:
                 raise ValueError()
             SAMPLES[style] = draft

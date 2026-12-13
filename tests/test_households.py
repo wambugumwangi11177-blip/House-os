@@ -501,3 +501,13 @@ def test_alternate_only_for_missing_qwen_route(monkeypatch):
     monkeypatch.setattr(llm,"complete",send)
     assert llm.routed(llm.MODELS[1],"test","hello",{})["model"]==llm.ALTERNATE
     assert seen==[llm.MODELS[1],llm.ALTERNATE]
+
+
+def test_sample_generation(monkeypatch):
+    from app import cookbook
+    from orchestration import llm
+    monkeypatch.setattr(cookbook,"SAMPLES",{})
+    monkeypatch.setattr(llm,"ask",lambda *args:dict(answer="3 kg",model="test",proposals=[]))
+    monkeypatch.setattr(llm,"routed",lambda model,*args:dict(model=model,proposals=[dict(name="Ugali",servings=4,ingredients=[dict(item="maize flour",qty=.4)],steps="Stir thoroughly.")]))
+    cookbook.sample_ideas()
+    assert set(cookbook.SAMPLES)=={"Practical","Creative"}
