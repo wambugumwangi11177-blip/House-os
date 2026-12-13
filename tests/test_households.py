@@ -522,7 +522,7 @@ def test_sample_generation(monkeypatch):
     )
     monkeypatch.setattr(
         llm,
-        "routed",
+        "complete",
         lambda model, *args: dict(
             model=model,
             proposals=[

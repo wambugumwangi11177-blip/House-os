@@ -8,7 +8,7 @@ import httpx
 
 MODELS = ("deepseek/deepseek-v4-flash", "qwen/qwen3.8-flash")
 ALTERNATE = "qwen/qwen3.8-27b"
-RESERVE_MODEL = "qwen/qwen3-30b-a3b-instruct-2507"
+RESERVE_MODEL = "deepseek/deepseek-v4.1-flash"
 log = logging.getLogger("uvicorn.error")
 _lock = Lock()
 _day = None
@@ -53,7 +53,7 @@ def complete(model, system, question, snapshot, standard=False):
             "sort": "price",
             **(
                 {"data_collection": "deny"}
-                if model == MODELS[0]
+                if model.startswith("deepseek/")
                 else ({"data_collection": "allow"} if standard else {"zdr": True})
             ),
             "max_price": {
@@ -73,6 +73,10 @@ def complete(model, system, question, snapshot, standard=False):
         reasoning={"effort": "none", "exclude": True},
         max_tokens=680 if model == ALTERNATE else 1100,
     )
+    if model.startswith("qwen/"):
+        # Some endpoints support text completion but do not advertise JSON mode.
+        payload.pop("response_format")
+        payload.pop("reasoning")
     response = httpx.post(
         "https://openrouter.ai/api/v1/chat/completions",
         json=payload,
@@ -80,24 +84,41 @@ def complete(model, system, question, snapshot, standard=False):
         timeout=httpx.Timeout(22, connect=5),
     )
     if response.status_code == 404:
-        reason = response.text.lower()
-        label = next(
-            (
-                x
-                for x in (
-                    "data policy",
-                    "privacy",
-                    "no endpoints",
-                    "pricing",
-                    "not found",
-                    "model id",
-                    "provider",
-                )
-                if x in reason
-            ),
-            "unavailable",
-        )
-        log.warning("Route unavailable %s (%s)", model, label)
+        # Only known routing diagnostics, never response content or request data.
+        reason = response.json().get("error", {}).get("message", "").lower()
+        labels = [
+            x
+            for x in (
+                "data policy",
+                "privacy settings",
+                "provider preferences",
+                "provider routing",
+                "provider restrictions",
+                "parameters",
+                "model",
+                "endpoint",
+                "pricing",
+                "price",
+                "allowlist",
+                "guardrail",
+                "region",
+                "country",
+                "zdr",
+                "zero data",
+                "provider",
+                "training",
+                "account",
+                "requirements",
+                "retention",
+                "policy",
+                "available",
+                "not found",
+                "filters",
+                "key",
+            )
+            if x in reason
+        ]
+        log.warning("Route unavailable %s (%s)", model, ",".join(labels))
     response.raise_for_status()
     choice = response.json()["choices"][0]
     if choice.get("finish_reason") == "length":

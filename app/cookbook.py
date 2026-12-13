@@ -202,11 +202,22 @@ def sample_ideas():
             llm.log.warning("House AI answer did not match test inventory")
     except Exception:
         llm.log.warning("House AI answer unavailable")
-    for model, style in zip(llm.MODELS, ("Practical", "Creative")):
-        try:
-
-            def route(standard):
-                return llm.routed(
+    for style, routes in [
+        ("Practical", [(llm.MODELS[0], False)]),
+        (
+            "Creative",
+            [
+                (llm.MODELS[1], False),
+                (llm.MODELS[1], True),
+                (llm.ALTERNATE, False),
+                (llm.RESERVE_MODEL, False),
+                (llm.MODELS[0], False),
+            ],
+        ),
+    ]:
+        for model, standard in routes:
+            try:
+                raw = llm.complete(
                     model,
                     PROMPT,
                     style
@@ -214,31 +225,21 @@ def sample_ideas():
                     dict(food=food),
                     standard,
                 )
-
-            try:
-                raw = route(False)
-            except Exception:
-                if model != llm.MODELS[1]:
-                    raise
-                llm.log.info("Testing standard routing for fictional ingredients only")
-                raw = route(True)
-            draft = checked(
-                raw, {x["name"]: SimpleNamespace(qty=x["available"]) for x in food}
-            )
-            if not draft["ingredients"]:
-                raise ValueError()
-            SAMPLES[style] = draft
-            llm.log.info("House AI sample validated %s", draft["model"])
-        except Exception as e:
-            import traceback
-
-            trace = traceback.extract_tb(e.__traceback__)[-1]
-            llm.log.warning("Recipe validation step %s %d", trace.name, trace.lineno)
-            llm.log.warning(
-                "House AI sample failed %s (%s)",
-                model,
-                getattr(getattr(e, "response", None), "status_code", type(e).__name__),
-            )
+                draft = checked(
+                    raw, {x["name"]: SimpleNamespace(qty=x["available"]) for x in food}
+                )
+                if not draft["ingredients"]:
+                    raise ValueError()
+                SAMPLES[style] = draft
+                llm.log.info(
+                    "House AI sample validated %s %s standard=%s",
+                    style,
+                    draft["model"],
+                    standard,
+                )
+                break
+            except Exception as e:
+                llm.log.warning("Example skipped %s (%s)", model, type(e).__name__)
 
 
 @router.get("/examples")
