@@ -388,15 +388,18 @@ function guestPlan(people) {
 }
 views.home = async () => {
   const id = renderId;
-  const [w, p, ms, items, utils, report, attendance] = await Promise.all([
-    api("/work"),
-    canStock() ? snapshot() : null,
-    canStock() ? api("/meals?start=" + td() + "&days=1") : [],
-    owner() ? api("/items") : [],
-    owner() ? api("/utilities") : null,
-    owner() ? api("/tools/report?days=30") : null,
-    !owner() && S.role !== "guest" ? plus("hours") : [],
-  ]);
+  const [w, p, ms, items, utils, report, attendance, brief] = await Promise.all(
+    [
+      api("/work"),
+      canStock() ? snapshot() : null,
+      canStock() ? api("/meals?start=" + td() + "&days=1") : [],
+      owner() ? api("/items") : [],
+      owner() ? api("/utilities") : null,
+      owner() ? api("/tools/report?days=30") : null,
+      !owner() && S.role !== "guest" ? plus("hours") : [],
+      owner() ? plus("briefing") : null,
+    ],
+  );
   if (id !== renderId) return;
   if (!owner()) {
     $("#v").innerHTML = staffStart(w, p, ms, attendance);
@@ -497,7 +500,22 @@ views.home = async () => {
   const people = w.entries.filter(
     (e) => e.kind === "tasks" && e.state === "open",
   );
+  const suggestions = brief.notes
+    .map(([title, reason, page]) =>
+      page === "recipes" && brief.dish
+        ? jump("showDish(" + brief.dish + ")", title, reason)
+        : way(page, title, reason),
+    )
+    .join("");
   cardsNow = {
+    guidance: [
+      "Today's recommendations",
+      suggestions ||
+        message(
+          "Add stock, readings or bills to get household recommendations.",
+        ),
+      btn("ask", "Ask Steward", "link"),
+    ],
     decisions: [
       "Waiting for you",
       drafts
@@ -730,13 +748,29 @@ views.finance = async () => {
     );
 };
 views.forecast = async () => {
-  const [r, u, risk] = await Promise.all([
+  const [r, u, risk, brief] = await Promise.all([
     api("/tools/report?days=30"),
     api("/utilities"),
     plus("risk"),
+    plus("briefing"),
   ]);
   $("#v").innerHTML =
     message("Seven-day outlook · " + r.mode + " mode") +
+    block(
+      "Your weekly patterns",
+      message(
+        "Next 7 days using averages for each weekday across 3–8 weeks. Missing logs count as zero. Deliveries, guest changes and expiry are excluded.",
+      ) +
+        (brief.patterns
+          .map(
+            (x) =>
+              `<details class="event"><summary>${esc(x.name)} · ${num(x.expected)} ${esc(x.unit)} expected${x.unusual ? " · Check change" : ""}${x.runout ? " · Short by " + displayDay(x.runout) : ""}${x.peak ? " · Peak " + esc(x.peak) : ""}</summary>${line("On hand", num(x.qty) + " " + x.unit)}${line("Shortfall", num(x.short) + " " + x.unit)}${line("Last week", num(x.last) + " " + x.unit)}${line("Typical week · median", num(x.typical) + " " + x.unit)}${message(x.weeks + " weeks of history. " + (x.unusual ? "Change exceeds 35% and the usual spread. Check missed logs before acting." : ""))}</details>`,
+          )
+          .join("") ||
+          message(
+            "Log use on four days across at least three weeks to learn a pattern.",
+          )),
+    ) +
     '<div class="resources">' +
     ["electricity", "water"]
       .map((k) =>

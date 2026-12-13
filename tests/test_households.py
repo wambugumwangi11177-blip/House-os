@@ -198,7 +198,7 @@ def test_provider_boundaries(monkeypatch):
     def fake(*args):
         called.append(True)
         return {"answer":"Mock response","proposals":[{"type":"delete_everything"}]}
-    monkeypatch.setenv("ANTHROPIC_API_KEY","dummy")
+    monkeypatch.setenv("OPENROUTER_API_KEY","dummy")
     monkeypatch.setattr(llm,"ask",fake)
     with TestClient(app) as c:
         h=headers(create(c,"West"))
@@ -393,3 +393,97 @@ def test_recipe_drafts_require_review(monkeypatch):
             "/api/ask", headers=h, json={"question": "Water and electricity usage?"}
         ).json()
         assert "Water" in q["answer"] and "Electricity" in q["answer"]
+
+
+def test_ai_failover_and_validation(monkeypatch):
+    from orchestration import llm
+    import httpx
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "dummy")
+    seen = []
+
+    def reply(url, json, **kwargs):
+        assert url == "https://openrouter.ai/api/v1/chat/completions"
+        assert json["provider"]["data_collection"] == "deny"
+        seen.append(json["model"])
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": "invalid"
+                            if len(seen) == 1
+                            else '{"answer":"Review water","proposals":[]}'
+                        }
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(httpx, "post", reply)
+    assert llm.ask("test", "q", {})["model"] == llm.MODELS[1]
+    assert seen == list(llm.MODELS)
+    with TestClient(app) as c:
+        h = host(c)
+        monkeypatch.setattr(
+            llm, "complete", lambda *args: (_ for _ in ()).throw(ValueError())
+        )
+        r = c.post(
+            "/api/ask", headers=h, json={"question": "How is the house?", "cloud": True}
+        ).json()
+        assert r["mode"] == "rules" and not r["staged"]
+
+
+def test_patterns_and_preferences():
+    with TestClient(app) as c:
+        demo = c.post("/api/demo").json()
+        h = headers(demo["owner"])
+        base = "/api/work/plus/"
+        d = c.get(base + "briefing", headers=h).json()
+        assert d["frequent"]["Our Sunday ugali"] == 6
+        assert d["preferences"] == ["Prefer firm ugali"]
+        assert any(x["peak"] for x in d["patterns"])
+        assert any("visitors" in x[0] for x in d["notes"])
+        assert (
+            c.get(base + "briefing", headers=headers(demo["chef"])).status_code == 403
+        )
+        c.post(base + "taste/4/avoid", headers=h).raise_for_status()
+        assert all(
+            x["recipe_id"] != 4
+            for x in c.post("/api/meals/suggest", headers=h, json={}).json()
+        )
+        other = headers(c.post("/api/demo").json()["owner"])
+        assert (
+            next(
+                x for x in c.get("/api/recipes", headers=other).json() if x["id"] == 4
+            )["taste"]
+            == "neutral"
+        )
+
+
+def test_unusual_week():
+    from execution.steward import usage_patterns, local
+    from app.models import Movement, Item
+    from app.db import now
+    from datetime import timedelta
+
+    with TestClient(app) as c:
+        home = create(c, "Patterns")
+        with open_home(home["household"]) as db:
+            db.add(Item(name="Soap", unit="L", category="soap", qty=2))
+            db.flush()
+            for age in range(1, 36):
+                db.add(
+                    Movement(
+                        user_id=1,
+                        item_id=1,
+                        ts=now() - timedelta(days=age),
+                        delta=-2 if age <= 7 else -1,
+                        reason="use",
+                    )
+                )
+            db.flush()
+            row = usage_patterns(db, local(now()))[0]
+            assert row["unusual"] and row["typical"] == 7 and row["last"] == 14

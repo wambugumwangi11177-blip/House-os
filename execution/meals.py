@@ -8,9 +8,19 @@ from execution import expiry, prep, settings
 def suggest(s, start: date, days: int = 7, meal: str = "dinner") -> list[dict]:
     """Greedy, deterministic. Prefers recipes that are cookable now and use expiring items; avoids repeats.
     Simulates stock consumption across the week so day 5 doesn't assume day 1's rice is still there."""
+    from execution.steward import habits
+
+    counts = habits(s)
     recipes = [
-        r for r in s.scalars(select(Recipe).order_by(Recipe.name)) if r.ingredients
+        r
+        for r in s.scalars(select(Recipe).order_by(Recipe.name))
+        if r.ingredients and settings.get(s, "taste_" + str(r.id)) != "avoid"
     ]
+    bonus = {
+        r.id: (1 if settings.get(s, "taste_" + str(r.id)) == "favorite" else 0)
+        + min(counts.get(r.name, 0) / 10, 0.8)
+        for r in recipes
+    }
     if not recipes:
         return []
     foods = {
@@ -34,7 +44,7 @@ def suggest(s, start: date, days: int = 7, meal: str = "dinner") -> list[dict]:
                 sc += (
                     1 if have >= ing["qty"] * (size or r.servings) / r.servings else -1
                 )
-            return sc - (5 if r.id in recent[-3:] else 0)
+            return sc + bonus[r.id] - (5 if r.id in recent[-3:] else 0)
 
         best = max(recipes, key=lambda r: (score(r), r.name))
         servings = int(size) if size else best.servings

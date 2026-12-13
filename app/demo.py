@@ -432,6 +432,18 @@ def populate(db):
         category="Building",
     )
     record("documents", "Home insurance", 7, category="Policy", ref="SIM-90")
+    from app.models import Audit
+
+    for ago in [3, 10, 17, 24, 31, 38]:
+        db.add(
+            Audit(
+                action="meal logged",
+                actor="Nia",
+                ts=now() - timedelta(days=ago),
+                detail={"title": "Our Sunday ugali", "servings": 5},
+            )
+        )
+    record("memory", "Prefer firm ugali", 30, category="Food", source="Amani")
     record("memory", "Prefer local produce", 30, category="Shopping", source="Amani")
     record("manual", "Keep spare towels in the left cupboard", 30, place="Guest suite")
     record("properties", "Acacia House", 30, place="Nairobi", contact="Amani")

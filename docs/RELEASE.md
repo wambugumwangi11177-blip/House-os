@@ -53,7 +53,7 @@ Configure server variables privately, never in public source code. Automation re
 
 | Service | Configuration |
 |---|---|
-| Ask | Local intent classification is the default. A ready browser language model enables a separate on-device button. Anthropic needs ANTHROPIC_API_KEY and optionally MODEL. ALLOW_INVITED_AI=1 also permits invited owners to select cloud processing for individual questions. The demo never submits cloud requests. |
+| Ask | Local intent classification is the default. A ready browser language model enables a separate on-device button. OpenRouter uses OPENROUTER_API_KEY with DeepSeek V4 Flash and Qwen3.8 Flash. ALLOW_INVITED_AI=1 also permits invited owners to select cloud processing for individual questions. The demo never submits cloud requests. |
 | M-Pesa | MPESA_KEY, MPESA_SECRET, MPESA_SHORTCODE and MPESA_PASSKEY enable the read-only merchant query. Sandbox by default. MPESA_ENV=production selects production. No collection or payout code runs. |
 | Reminders | HOUSE_JOBS=1 runs scheduled tasks. Push requires VAPID keys and individual device subscription. Twilio remains optional for the hosting account. |
 
@@ -68,3 +68,11 @@ The demo role selector switches among 11 views. Dashboard order, hidden cards an
 Owners can log cumulative meter totals, prepaid balances, credited units and payments. Log every load between balances. The first reading starts a baseline. A replacement meter needs a reset. Compare like readings covering at least a day. Message extraction runs in the browser. Receipt photos in private homes go to the server for OCR. Check the amount, timestamp, type and units before confirming. Link an existing scheduled bill here or reconcile it separately, never both.
 
 Family recipes preserve the original when saving a variation. Write ingredients in household measures or link a food stock item in its recorded unit. Free text measures stay at the original serving count. Cooking requires a separate confirmation. Practical and Creative rank local recipes by availability. AI drafts require a ready device model or a configured cloud provider. Review the draft before saving. An idea cannot deduct stock.
+
+### Steward
+
+The owner dashboard recomputes priorities locally. Weekly patterns use up to eight complete seven-day windows ending yesterday in Nairobi. Missing movement days count as zero. A change is flagged after four weeks when it exceeds both 35% of the previous median and three scaled median absolute deviations. A flag asks for investigation. It does not establish waste. Frequently cooked dishes require at least two confirmed meal logs in 90 days. Favourites influence the weekly suggestions. Skip in plans excludes a dish by recipe ID. Saved meal plans stay unchanged.
+
+Owners can request an OpenRouter answer or recipe. Food preferences require a separate opt-in on each recipe request. Price-sorted routing rejects providers with data collection enabled. The per-million-token ceilings are USD 0.20 input and 0.65 output. One attempt per model, up to 1,100 output tokens each. The process limits requests to 60 per household and 500 overall per day. Restarts reset the counters. Use provider-side credit limits for hard financial controls. Questions fall back to local rules when unavailable. Unusable recipe drafts leave local suggestions available.
+
+HOUSE_AI_SAMPLES=1 with HOUSE_JOBS=1 generates two reusable examples from fictional ingredients on startup. This uses paid inference. Opening the public demo cannot trigger paid calls or send user content. Examples remain in process memory.

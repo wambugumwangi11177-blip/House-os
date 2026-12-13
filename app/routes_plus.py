@@ -361,3 +361,26 @@ def route(stops: list[Stop], u=Depends(owner_only)):
 
     cost, path = tour(0, frozenset(range(1, len(stops))))
     return dict(km=round(cost, 2), order=[stops[i].name for i in [0] + path])
+
+
+@r.get("/briefing")
+def briefing(db=Depends(get_db), u=Depends(owner_only)):
+    from execution.steward import summary
+
+    return summary(db)
+
+
+@r.post("/taste/{recipe_id}/{choice}")
+def taste(
+    recipe_id: int,
+    choice: Literal["favorite", "avoid", "neutral"],
+    db=Depends(get_db),
+    u=Depends(owner_only),
+):
+    from app.models import Recipe
+
+    if not db.get(Recipe, recipe_id):
+        raise HTTPException(404, "Unknown recipe")
+    settings.put(db, "taste_" + str(recipe_id), choice)
+    db.commit()
+    return {"choice": choice}

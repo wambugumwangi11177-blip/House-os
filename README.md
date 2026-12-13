@@ -62,7 +62,7 @@ Open http://localhost:8000. With `SEED_DEMO=1` you get demo items and logins Own
 | `OWNER_PIN`, `HELPER_PIN` | First-run PINs. Use distinct 6–12 digit strings. |
 | `TZ` | `Africa/Nairobi`, so chores and due dates roll over at local midnight. |
 | `SEED_DEMO` | `1` loads demo data (development only). |
-| `ANTHROPIC_API_KEY`, `MODEL` | Enables optional cloud answers. Local intent classification works without a key. |
+| `OPENROUTER_API_KEY` | Enables optional cloud answers. Local intent classification works without a key. |
 | `DELIVERY_WHATSAPP`, `DELIVERY_URL` | Optional WhatsApp number and store link shown on approved orders. |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`, `PUBLIC_URL`, `CALL_TIMEOUT` | Boda calling. `PUBLIC_URL` must be your exact https domain. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Push notifications. Generate with `python -m app.vapid`. |
@@ -70,7 +70,7 @@ Open http://localhost:8000. With `SEED_DEMO=1` you get demo items and logins Own
 ## Deploy on Railway (one service + Postgres)
 1. Push this folder to GitHub. Railway: New Project, Deploy from repo.
 2. Add a Postgres database. In the web service Variables, add `DATABASE_URL` as a reference to the Postgres one.
-3. Set `TZ`, `SECRET_KEY`, `OWNER_PIN`, `HELPER_PIN`, `PUBLIC_URL`, and (optionally) the Anthropic, Twilio and VAPID variables.
+3. Set `TZ`, `SECRET_KEY`, `OWNER_PIN`, `HELPER_PIN`, `PUBLIC_URL`, and (optionally) the OpenRouter, Twilio and VAPID variables.
 4. The Dockerfile starts the app. Railway checks /api/health.
 5. Set HOUSE_JOBS=1 on one always-on replica. Tasks run at midnight (database export), 07:00 and 17:00 Nairobi. The scheduler retries every five minutes and catches up within the current day. No separate cron service is needed.
 6. Set BACKUP_BUCKET, BACKUP_ENDPOINT, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY from a private Railway bucket. Check logs for Verified database backup. Daily custom archives under daily/YYYY-MM-DD.dump are retained until manually removed. Track storage usage. Keep SECRET_KEY in a separate secure location for restored logins.

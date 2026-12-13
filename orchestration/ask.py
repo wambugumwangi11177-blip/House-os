@@ -89,7 +89,29 @@ def handle(s, question: str, cloud=False) -> dict:
             rejected=[],
             mode="rules",
         )
+    from execution.steward import summary
+
     if not cloud or not llm.enabled_for(s):
+        if any(
+            k in q
+            for k in (
+                "briefing",
+                "priorit",
+                "focus on",
+                "plan my day",
+                "what needs",
+                "what should",
+                "leo",
+            )
+        ):
+            notes = summary(s)["notes"]
+            return dict(
+                answer="\n".join(t + " · " + d for t, d, _ in notes[:6])
+                or _fallback(snap),
+                mode="rules",
+                staged=[],
+                rejected=[],
+            )
         from execution.insights import analyze
 
         report = analyze(s)
@@ -181,6 +203,13 @@ def handle(s, question: str, cloud=False) -> dict:
             "mode": "rules",
         }
     try:
+        if not llm.reserve(s):
+            raise RuntimeError("Limit reached")
+        info = summary(s)
+        snap["household_signals"] = info["notes"][:8]
+        snap["usage_patterns"] = info["patterns"][:12]
+        snap["frequently_cooked"] = info["frequent"]
+        snap["items"] = snap["items"][:120]
         out = llm.ask(directives.load("ask_dashboard"), question, snap)
     except Exception:
         return {
@@ -200,4 +229,5 @@ def handle(s, question: str, cloud=False) -> dict:
         "staged": staged,
         "rejected": rejected,
         "mode": "llm",
+        "model": out.get("model", "OpenRouter"),
     }

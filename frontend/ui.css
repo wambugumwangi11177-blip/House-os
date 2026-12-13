@@ -1179,3 +1179,16 @@ aside button.on {
     padding: 15px;
   }
 }
+#cloud,
+input[name="personalize"] {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  vertical-align: middle;
+  accent-color: var(--green);
+}
+#tasteLabel {
+  font-size: 14px;
+  color: var(--m);
+  margin-bottom: 18px;
+}

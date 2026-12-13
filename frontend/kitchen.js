@@ -1,3 +1,4 @@
+let aiExamples = {};
 let cookbook = [],
   pantry = [],
   requestedDish = 0,
@@ -56,11 +57,22 @@ function kitchenTab(k) {
         " Local suggestions are ranked by ingredients in your kitchen. Review extras and dietary needs.",
     ) +
     '<div id="deviceRecipe"></div>' +
+    (aiExamples[k]
+      ? block(
+          "AI example · " + aiExamples[k].name,
+          message(
+            aiExamples[k].model +
+              " · Generated from fictional ingredients. " +
+              aiExamples[k].cue,
+          ) +
+            '<button onclick="recipeEditor(aiExamples[modeDish])">Review AI recipe</button>',
+        )
+      : "") +
     (canGenerate
       ? block(
           "Ask Steward",
           message(
-            "Send your request and available kitchen stock to Anthropic for a draft. Your saved methods stay private.",
+            "Send your request and available kitchen stock to OpenRouter (DeepSeek V4 Flash or Qwen3.8 Flash) for a draft. Your saved methods stay private.",
           ) +
             dataForm(
               "askKitchen",
@@ -70,7 +82,8 @@ function kitchenTab(k) {
                 "text",
                 "",
                 'maxlength=300 placeholder="e.g. Soft ugali for four"',
-              ),
+              ) +
+                '<label><input type="checkbox" name="personalize"> Include saved food preferences, recipe ratings and frequently cooked dishes</label>',
               "Generate AI draft",
             ),
         )
@@ -217,18 +230,39 @@ function localIdeas(creative) {
     })
     .sort((a, b) => b.hits / b.total - a.hits / a.total);
 }
-async function askKitchen(d) {
+async function askKitchen(d, f) {
   const r = await api("/recipes/idea", "POST", {
     style: modeDish,
     request: d.request,
+    personalize: !!d.personalize,
   });
-  if ($("#deviceRecipe") && r) recipeEditor(r);
+  if (f.isConnected && r) recipeEditor(r);
 }
+async function setTaste(id, choice) {
+  try {
+    const result = await plus("taste/" + id + "/" + choice, {});
+    const r = cookbook.find((x) => x.id === id);
+    if (r) {
+      r.taste = result.choice;
+      const note = $("#tasteLabel");
+      if (note) note.textContent = tasteLabel(r);
+    }
+  } catch (e) {
+    alert(e.message);
+  }
+}
+const tasteLabel = (r) =>
+  ({
+    avoid: "Excluded from automatic meal suggestions",
+    favorite: "Favourite · preferred in meal suggestions",
+    neutral: "No preference",
+  })[r.taste] || "No preference";
 function dishPage(id) {
   const r = cookbook.find((x) => x.id === id);
   if (!r) return;
   $("#kitchen").innerHTML =
     `<button class="link" onclick="kitchenTab('book')">← All recipes</button><div class="dishintro"><span class="cap">${esc(r.author || "Household")} · ${esc(r.origin)} ${r.minutes ? " · " + r.minutes + " min" : ""}</span><h2>${esc(r.name)}</h2>${message(r.cue)}${r.parent ? `<button onclick="dishPage(${r.parent})">See original</button>` : ""} ${S.role !== "keeper" ? `<button onclick="adaptDish(${id})">Save my variation</button>` : ""}</div>
+ ${owner() ? `<div class="btns tabs"><button onclick="setTaste(${id},'favorite')">☆ Favourite</button><button onclick="setTaste(${id},'avoid')">Skip in plans</button><button onclick="setTaste(${id},'neutral')">Reset</button></div><p role="status" id="tasteLabel">${tasteLabel(r)}</p>` : ""}
  <div class="panels"><section class="panel"><h2>Ingredients</h2>${field("portions", "Servings", "number", r.servings, 'min="1" max="500"')}<div id="amounts"></div>${r.extras ? block("Also needed · original " + r.servings + " servings", '<div class="methodtext">' + esc(r.extras) + "</div>" + message("Adjust these by hand. Only linked ingredients are deducted.")) : ""}</section>
  <section class="panel"><h2>Our method</h2>${
    r.steps
@@ -314,6 +348,7 @@ function recipeEditor(r) {
     `<label>${label}<textarea name="${key}" rows="${key === "steps" ? 6 : 3}" maxlength="${max}" placeholder="${placeholder}" ${key === "steps" ? "required" : ""}>${esc(r[key] || "")}</textarea></label>`;
   $("#kitchen").innerHTML =
     `<h2>${r.name ? "Make it yours" : "Our family recipe"}</h2>` +
+    (r.model ? message("AI draft · " + r.model) : "") +
     message(
       "Saving a new recipe leaves the original unchanged. Check suggestions and allergens before cooking.",
     ) +
@@ -388,11 +423,15 @@ async function saveDish({ item, qty, parent, ...d }, f) {
   showDish(x.id);
 }
 views.recipes = async () => {
-  const [rs, items, status] = await Promise.all([
+  const id = renderId;
+  const [rs, items, status, examples] = await Promise.all([
     api("/recipes"),
     api("/items"),
     owner() ? plus("status") : {},
+    owner() && S.demo ? api("/recipes/examples") : {},
   ]);
+  if (renderId !== id) return;
+  aiExamples = examples;
   cookbook = rs;
   pantry = items.filter((x) => x.category === "food");
   canGenerate = status.cloud;

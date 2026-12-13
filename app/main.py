@@ -43,6 +43,10 @@ async def lifespan(_):
         yield
         return
     from orchestration.scheduler import run
+    if os.getenv("HOUSE_AI_SAMPLES")=="1" and os.getenv("OPENROUTER_API_KEY"):
+        from app.cookbook import sample_ideas
+        from threading import Thread
+        Thread(target=sample_ideas,daemon=True).start()
     worker = asyncio.create_task(run())
     try:
         yield

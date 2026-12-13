@@ -753,8 +753,8 @@
       views.ask = async () => {
         const status = await plus("status");
         $("#v").innerHTML =
-          `${status.cloud ? '<label><input type="checkbox" id="cloud"> Ask Anthropic for this question. Shares your question, inventory, recipes, bill and household summary. Proposals require review.</label>' : message("Local mode · Try spending, vendors, bills, meals, chores or forecasts.")}
-<textarea id="q" rows="3" placeholder="How is the house doing? What can I cook tonight?"></textarea><button class="pri" onclick="askQ()">Ask</button><div id="deviceOption"></div><div id="ans"></div>`;
+          `${status.cloud ? '<label><input type="checkbox" id="cloud"> Ask OpenRouter (DeepSeek V4 Flash or Qwen3.8 Flash) for this question. Shares your question, stock, recipe names, cooking frequency, bills and household signals including utility usage with OpenRouter and the selected provider. Proposals require review.</label>' : message("Local mode · Try spending, vendors, bills, meals, chores or forecasts.")}
+<div class="tabs"><button onclick="document.getElementById('q').value='Give me my household briefing for today'">Daily briefing</button><button onclick="document.getElementById('q').value='How much electricity and water are we using?'">Utilities</button></div><textarea maxlength="500" id="q" rows="3" placeholder="How is the house doing? What can I cook tonight?"></textarea><button class="pri" onclick="askQ()">Ask</button><div id="deviceOption"></div><div id="ans"></div>`;
         showDeviceOption();
       };
       async function askQ() {
@@ -765,7 +765,7 @@
             cloud: !!$("#cloud")?.checked,
           });
           $("#ans").innerHTML =
-            `<small>${r.mode === "rules" ? "Household rules" : "AI suggestion"}</small><p>${esc(r.answer).replace(/\n/g, "<br>")}</p>` +
+            `<small>${r.mode === "rules" ? "Household rules" : "AI suggestion · " + esc(r.model)}</small><p>${esc(r.answer).replace(/\n/g, "<br>")}</p>` +
             (r.staged.length
               ? `<p><small>${r.staged.length} suggestion(s) added to Orders for your approval.</small></p>`
               : "") +

@@ -29,7 +29,7 @@ def validate(s, a: dict) -> dict:
         name = str(a.get("name", "")).strip()
         servings = int(a.get("servings", 0))
         ings = a.get("ingredients") or []
-        if not name or not 1 <= servings <= 50 or not ings:
+        if not name or len(name)>100 or not 1 <= servings <= 50 or not isinstance(ings,list) or not 1<=len(ings)<=50:
             raise Rejected("recipe needs a name, servings 1-50, and ingredients")
         out, unknown = [], []
         for i in ings:
@@ -37,7 +37,7 @@ def validate(s, a: dict) -> dict:
             q = float(i.get("qty", 0))
             if not it or it.category!="food":
                 unknown.append(str(i.get("item")))
-            elif not math.isfinite(q) or q <= 0:
+            elif not math.isfinite(q) or q <= 0 or q>100000 or any(x["item"]==it.name.lower() for x in out):
                 raise Rejected(f"bad qty for {it.name}")
             else:
                 out.append({"item": it.name.lower(), "qty": q})
@@ -62,7 +62,7 @@ def stage(s, actions: list) -> tuple[list, list]:
     for a in (actions or [])[:10]:
         try:
             v = validate(s, a)
-        except (Rejected, ValueError, TypeError, AttributeError) as e:
+        except (Rejected, ValueError, TypeError, AttributeError,OverflowError) as e:
             rejected.append({"action": a, "why": str(e)})
             continue
         if v["type"] == "add_to_order":
