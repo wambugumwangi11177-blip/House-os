@@ -580,3 +580,79 @@ def test_live_route_order_when_qwen_missing(monkeypatch):
     monkeypatch.setattr(llm, "complete", send)
     assert llm.ask("test", "q", {})["model"] == llm.RESERVE_MODEL
     assert seen == [*llm.MODELS, llm.ALTERNATE, llm.RESERVE_MODEL]
+
+
+def test_forecast_replay_by_home():
+    with TestClient(app) as c:
+        demo = c.post("/api/demo").json()
+        base = "/api/work/plus/accuracy/"
+        owner = headers(demo["owner"])
+        assert c.get(base + "7", headers=headers(demo["helper"])).status_code == 403
+        assert c.get(base + "2", headers=owner).status_code == 422
+        for days, expected in [(7, 8), (30, 2), (90, 0)]:
+            data = c.get(base + str(days), headers=owner).json()
+            assert data["demo"]
+            for x in data["items"]:
+                if x["name"] in ("Milk", "Electricity", "Water"):
+                    assert x["live"] is None
+                    s = x["estimate"]["replay"]
+                    assert (s["n"] if s else 0) == expected
+        real = headers(create(c, "No sample history"))
+        rows = c.get(base + "7", headers=real).json()["items"]
+        assert len(rows) == 2 and not any(x["estimate"] for x in rows)
+
+
+def test_walk_forward_no_leakage_and_zero_demand():
+    from execution.accuracy import evaluate, DAY
+
+    times = [datetime(2025, 1, 1) + i * DAY for i in range(85)]
+    values = [1] * 77
+    a = evaluate(times, values + [1] * 7, 7)
+    b = evaluate(times, values + [40] * 7, 7)
+    assert a["replay"]["error"] == 0
+    assert b["replay"]["recent"][0]["predicted"] == 7
+    assert b["replay"]["recent"][0]["actual"] == 280
+    assert b["replay"]["bias"] < 0
+    assert evaluate(times, [0] * 84, 7, True)["replay"]["error"] is None
+    assert evaluate([times[0], times[-1]], [100], 7, True)["replay"] is None
+
+
+def test_issued_forecast_stays_frozen(monkeypatch):
+    from execution import accuracy
+    from app.models import Item, Movement, ForecastIssue
+    from sqlalchemy import select
+    from datetime import timedelta
+
+    at = datetime(2026, 6, 1, 9)
+    with TestClient(app) as c:
+        home = create(c, "Real forecasts")
+        with open_home(home["household"]) as db:
+            db.add(Item(name="Milk", unit="L", category="food", qty=1))
+            db.flush()
+
+            def use(day, amount):
+                db.add(
+                    Movement(
+                        item_id=1,
+                        ts=at + timedelta(days=day),
+                        user_id=1,
+                        reason="use",
+                        delta=-amount,
+                    )
+                )
+
+            for d in range(-56, 0):
+                use(d, 1)
+            monkeypatch.setattr(accuracy, "now", lambda: at)
+            accuracy.snapshot(db)
+            db.commit()
+            accuracy.snapshot(db)
+            for d in range(1, 8):
+                use(d, 2)
+            db.commit()
+            monkeypatch.setattr(accuracy, "now", lambda: at + timedelta(days=8))
+            assert len(list(db.scalars(select(ForecastIssue)))) == 1
+            row = accuracy.report(db, 7)["items"][0]
+            assert row["live"]["error"] == 50
+            assert row["live"]["recent"][0]["predicted"] == 7
+            assert row["live"]["recent"][0]["actual"] == 14

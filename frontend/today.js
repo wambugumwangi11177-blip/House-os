@@ -747,14 +747,161 @@ views.finance = async () => {
         ' <button onclick="openReport(&quot;finance&quot;)">Detailed report</button>',
     );
 };
+let horizon = 7,
+  accuracyRows = [],
+  selectedSeries = "electricity";
+async function chooseHorizon(days) {
+  const target = $("#accuracy");
+  const period = Number(days);
+  horizon = period;
+  target.innerHTML = message("Comparing earlier forecasts…");
+  try {
+    const d = await plus("accuracy/" + period);
+    if (!target.isConnected || horizon !== period) return;
+    accuracyRows = d.items;
+    if (!accuracyRows.some((x) => x.key === selectedSeries))
+      selectedSeries = accuracyRows[0].key;
+    target.innerHTML =
+      tabs(
+        { 7: "7 days", 30: "30 days", 90: "90 days" },
+        String(period),
+        "chooseHorizon",
+      ) +
+      (d.demo
+        ? message(
+            "Demo · Fictional history. Live scores are only collected in private homes.",
+          )
+        : "") +
+      selectField(
+        "measure",
+        "Track consumption",
+        accuracyRows
+          .map((x) => option(x.key, x.name + " · " + x.unit))
+          .join(""),
+      ) +
+      '<div id="scorecard"></div>';
+    const selector = target.querySelector("select");
+    selector.value = selectedSeries;
+    selector.onchange = () => {
+      selectedSeries = selector.value;
+      showAccuracy();
+    };
+    showAccuracy();
+  } catch (e) {
+    if (target.isConnected && horizon === period)
+      target.innerHTML =
+        message(e.message) +
+        '<button onclick="chooseHorizon(horizon)">Retry</button>';
+  }
+}
+function showAccuracy() {
+  const x = accuracyRows.find((v) => v.key === selectedSeries),
+    p = x.estimate;
+  const amount = (n) => num(n) + " " + x.unit;
+  const details = (s, title, emptyText) => {
+    if (!s) return "<h3>" + title + "</h3>" + message(emptyText);
+    return (
+      "<h3>" +
+      title +
+      " · " +
+      s.n +
+      " " +
+      (s.n === 1 ? "period" : "periods") +
+      "</h3>" +
+      line("Average miss", amount(s.mae)) +
+      line(
+        "Total absolute error",
+        s.error == null ? "No measured use" : s.error + "%",
+      ) +
+      line(
+        "4-week baseline error",
+        s.baseline == null ? "—" : s.baseline + "%",
+      ) +
+      line(
+        "Average bias",
+        s.bias === 0
+          ? "Balanced"
+          : amount(Math.abs(s.bias)) + (s.bias > 0 ? " high" : " low"),
+      ) +
+      (s.n < 5 ? message("Early result · fewer than five comparisons.") : "") +
+      '<details class="event"><summary>Predicted vs recorded</summary>' +
+      s.recent
+        .map((r) =>
+          line(
+            "To " + displayDay(r.end),
+            amount(r.predicted) + " vs " + amount(r.actual),
+          ),
+        )
+        .join("") +
+      "</details>"
+    );
+  };
+  $("#scorecard").innerHTML =
+    (p
+      ? '<div class="bigvalue">' +
+        esc(amount(p.predicted)) +
+        "</div>" +
+        message("Next " + horizon + " days · " + p.method + " · projected use")
+      : message(
+          x.meter
+            ? "Add comparable meter readings covering 28 days, with one in the last week."
+            : "Start with 28 days of history, four logged use days in the last eight weeks and one in the last two weeks.",
+        )) +
+    message(
+      x.days +
+        " days of history · " +
+        x.logged +
+        (x.meter ? " meter intervals" : " days with use logged"),
+    ) +
+    (S.demo
+      ? ""
+      : details(
+          x.live,
+          "Issued in advance",
+          x.pending
+            ? "First check due " +
+                displayDay(x.pending) +
+                ". Keep logging use and meter readings."
+            : "Waiting for a complete period with a saved prediction and comparable records.",
+        )) +
+    (p
+      ? details(
+          p.replay,
+          "Historical replay",
+          "Need at least " +
+            (28 + horizon) +
+            " days for a full test, including four weeks to learn from.",
+        )
+      : "") +
+    '<details class="event"><summary>How to read these results</summary>' +
+    message(
+      "Lower error is better. Total absolute error divides all absolute misses by total recorded use. Each replay predicts a separate period using earlier data only. The baseline extends the preceding four-week rate.",
+    ) +
+    message(
+      "After three comparisons, a shorter, longer or typical weekly rate can replace the baseline if it reduced past misses by more than 5%. The score covers decisions made at each point in time.",
+    ) +
+    message(
+      x.meter
+        ? "Only comparable meter intervals are used. Log readings at a similar time each day. Payments alone cannot establish usage."
+        : "Unlogged days count as zero. Missed entries and stockouts can make future needs look too low. Quantities exclude waste, future guests and deliveries.",
+    ) +
+    message(
+      "Private homes save a forecast daily for the period starting tomorrow. Scores use non-overlapping windows. Historical replays can change with corrections.",
+    ) +
+    "</details>";
+}
+
 views.forecast = async () => {
+  const view = renderId;
   const [r, u, risk, brief] = await Promise.all([
     api("/tools/report?days=30"),
     api("/utilities"),
     plus("risk"),
     plus("briefing"),
   ]);
+  if (view !== renderId) return;
   $("#v").innerHTML =
+    block("Forecast accuracy", '<div id="accuracy"></div>') +
     message("Seven-day outlook · " + r.mode + " mode") +
     block(
       "Your weekly patterns",
@@ -828,4 +975,5 @@ views.forecast = async () => {
       "If spending matches the past 30 days",
     ) +
     '<button onclick="openReport(&quot;forecast&quot;)">All stock & cost per serving</button>';
+  await chooseHorizon(horizon);
 };

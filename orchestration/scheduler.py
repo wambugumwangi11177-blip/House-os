@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from app.households import home_codes, open_home
 from execution import settings
+from execution.accuracy import snapshot
 from orchestration import daily
 
 log = logging.getLogger("uvicorn.error")
@@ -39,7 +40,7 @@ def tick():
     local = datetime.now(ZoneInfo("Africa/Nairobi"))
     day = local.date().isoformat()
     for code in home_codes():
-        for name, hour, job in [("backup", 0, backup), ("morning", 7, daily.morning), ("evening", 17, daily.evening)]:
+        for name, hour, job in [("forecast", 0, snapshot), ("backup", 0, backup), ("morning", 7, daily.morning), ("evening", 17, daily.evening)]:
             if local.hour < hour or (code and name == "backup"):
                 continue
             try:

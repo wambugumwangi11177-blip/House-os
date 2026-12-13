@@ -270,3 +270,11 @@ class Method(Base):
     origin: Mapped[str] = mapped_column(String(24), default="Household")
     parent: Mapped[Optional[int]] = mapped_column(ForeignKey("recipes.id"))
     author: Mapped[int] = mapped_column(ForeignKey("users.id"))
+
+
+class ForecastIssue(Base):
+    """Frozen next-period projections, one batch per Nairobi day and household."""
+    __tablename__ = "forecast_issues"
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    created: Mapped[datetime] = mapped_column(DateTime, default=now)
+    estimates: Mapped[dict] = mapped_column(JSON)

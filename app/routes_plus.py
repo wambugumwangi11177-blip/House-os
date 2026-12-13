@@ -384,3 +384,12 @@ def taste(
     settings.put(db, "taste_" + str(recipe_id), choice)
     db.commit()
     return {"choice": choice}
+
+
+@r.get("/accuracy/{days}")
+def forecast_accuracy(days: int, db=Depends(get_db), u=Depends(owner_only)):
+    from execution.accuracy import report, HORIZONS
+
+    if days not in HORIZONS:
+        raise HTTPException(422, "Choose 7, 30 or 90 days")
+    return report(db, days)

@@ -47,7 +47,7 @@ def describe(x):
     )
 
 
-def summarize(db, service):
+def summarize(db, service, interval_limit=90):
     events = list(
         db.scalars(
             select(Event)
@@ -159,7 +159,7 @@ def summarize(db, service):
         remaining=remaining,
         cover=cover,
         alerts=flags[-4:],
-        intervals=intervals[-90:],
+        intervals=intervals[-interval_limit:],
         history=[describe(x) for x in events[-100:][::-1]],
     )
 
