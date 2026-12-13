@@ -27,6 +27,8 @@
         );
       const S = {
         token: localStorage.getItem("t"),
+        code: localStorage.getItem("homeCode") || "",
+        label: localStorage.getItem("homeLabel") || "My home",
         role: localStorage.getItem("r"),
         tab: "home",
       };
@@ -42,7 +44,7 @@
           body: b ? JSON.stringify(b) : undefined,
         });
         if (requestId !== renderId) throw Error("Page changed");
-        if (r.status === 401 && p !== "/login") {
+        if (r.status === 401 && p !== "/login" && p !== "/households/recover") {
           logout();
           throw new Error("Signed out");
         }
@@ -141,9 +143,12 @@
       const badge = (k) => '<i class="ico">' + icon(pages[k][1]) + "</i>";
       const btn = (k, content, cls = "") =>
         `<button class="${cls}" onclick="go('${k}')">${content}</button>`;
+      let invitation =
+        new URLSearchParams(location.hash.slice(1)).get("invite") || "";
       let tokenParam = new URLSearchParams(location.hash.slice(1)).get("setup");
       let setupCode = tokenParam || "";
-      if (tokenParam) history.replaceState(null, "", location.pathname);
+      if (tokenParam || invitation)
+        history.replaceState(null, "", location.pathname);
       function logout() {
         localStorage.removeItem("t");
         localStorage.removeItem("r");
@@ -156,25 +161,112 @@
       }
       const pinField = (id, label, auto = "new-password") =>
         `<label>${label}<input type="password" id="${id}" inputmode="numeric" autocomplete="${auto}" required pattern="[0-9]{${auto === "new-password" ? 6 : 4},12}" maxlength="12" placeholder="${auto === "new-password" ? "6–12 digits" : "Enter your PIN"}"></label>`;
+      const homeField = () =>
+        `<label>Household code<input id="houseCode" autocomplete="off" maxlength="12" value="${esc(localStorage.getItem("homeCode") || "")}" placeholder="Leave blank for original home"></label>`;
+      function householdForm(mode) {
+        const joining = mode === "register";
+        $("#app").innerHTML =
+          `<div class="entry"><div class="login"><div class="art">${brand}</div><section>
+ <h1>${joining ? "Create your home" : "Recover owner access"}</h1>
+ <p class="muted">${joining ? "Your household has its own private records. Your invitation works once." : "Your recovery key will be replaced after this reset."}</p>
+ <form onsubmit="event.preventDefault();submitHome('${mode}')">
+ ${joining ? '<label>Household name<input id="homeName" required maxlength="60" placeholder="e.g. Acacia House"></label>' : homeField()}
+ <label>${joining ? "Invitation code" : "Recovery key"}<input required type="password" id="secret" autocomplete="off" value="${joining ? esc(invitation) : ""}"></label>
+ ${pinField("p", "New owner PIN")}${pinField("again", "Confirm PIN")}
+ <p class="bad" role="alert" id="err"></p><button class="pri">${joining ? "Create household" : "Reset PIN"}</button></form>
+ <button class="link" onclick="signIn()">Back to sign in</button></section></div></div>`;
+      }
+      async function submitHome(mode) {
+        const submit = $("form button");
+        submit.disabled = true;
+        try {
+          const pin = $("#p").value;
+          if (pin !== $("#again").value) throw Error("The PINs do not match.");
+          const data = { code: $("#secret").value.trim(), pin };
+          if (mode === "register") data.label = $("#homeName").value.trim();
+          else data.household = $("#houseCode").value.trim();
+          const res = await api("/households/" + mode, "POST", data);
+          invitation = "";
+          remember(res);
+          showKey(res.recovery);
+        } catch (e) {
+          $("#err").textContent = e.message;
+        } finally {
+          submit.disabled = false;
+        }
+      }
+      function showKey(key) {
+        $("#app").innerHTML =
+          `<div class="entry"><div class="login"><div class="art">${brand}</div><section>
+ <h1>Save your access details</h1>
+ <p>${esc(S.label)} · Owner</p><label>Household code<input readonly value="${esc(S.code || "Original home · leave blank")}"></label>
+ <p class="muted">Share only the household code and a separate helper PIN with your helper.</p>
+ <label>Private owner recovery key<input id="recovery" readonly value="${esc(key)}" onclick="this.select()"></label>
+ <p>Save this key privately now. It can reset your PIN and won’t be shown again.</p>
+ <button class="pri" onclick="go('home')">I’ve saved it · Open dashboard</button></section></div></div>`;
+      }
+      async function makeInvite() {
+        const box = $("#invitation");
+        try {
+          const r = await api("/households/invite", "POST");
+          box.innerHTML = `<label>One-time link · expires in 48 hours<input id="inviteLink" readonly onclick="this.select()" value="${esc(location.origin)}/#invite=${esc(r.invite)}"></label><button onclick="copyInvite(this)">Copy link</button>`;
+        } catch (e) {
+          box.textContent = e.message;
+        }
+      }
+      async function copyInvite(b) {
+        const input = $("#inviteLink");
+        try {
+          await navigator.clipboard.writeText(input.value);
+          b.textContent = "Copied";
+        } catch {
+          input.select();
+          b.textContent = "Select and copy the link";
+        }
+      }
+      async function getRecovery() {
+        if (!$("#current").value) {
+          $("#current").focus();
+          $("#pinStatus").textContent =
+            "Enter the current owner PIN above first.";
+          return;
+        }
+        if (!confirm("Replace any previous recovery key?")) return;
+        try {
+          const r = await api("/households/recovery-key", "POST", {
+            current: $("#current").value,
+          });
+          showKey(r.recovery);
+        } catch (e) {
+          if ($("#pinStatus")) $("#pinStatus").textContent = e.message;
+        }
+      }
+
       function signIn(setup = false) {
         $("#app").innerHTML =
           `<div class="entry"><div class="login"><div class="art">${brand}</div><section>
  <h1>${setup ? "Set your owner PIN" : "Welcome home"}</h1>
  <p class="muted">${setup ? "Use the private setup code for this household." : "Sign in to manage your household."}</p>
  <form onsubmit="event.preventDefault();login(${setup})">
- ${setup ? `<label>One-time setup code<input id="code" required autocomplete="off" value="${esc(setupCode)}"></label>` : `<label>Sign in as<select id="n" onchange="roleHint()"><option>Owner</option><option>Helper</option></select></label>`}
+ ${setup ? `<label>One-time setup code<input id="code" required autocomplete="off" value="${esc(setupCode)}"></label>` : `${homeField()}<label>Sign in as<select id="n" onchange="roleHint()"><option>Owner</option><option>Helper</option></select></label>`}
  ${pinField("p", setup ? "Choose a PIN" : "PIN", setup ? "new-password" : "current-password")}${setup ? pinField("again", "Confirm PIN") : ""}
  <p class="bad" role="alert" id="err"></p><button class="pri">${setup ? "Set PIN & open dashboard" : "Sign in"} ${icon("arrow-right")}</button></form>
  <button id="hint" class="link" onclick="signIn(${!setup})">${setup ? "Back to sign in" : "First time here? Set your owner PIN"}</button>
+ ${setup ? "" : '<div id="ownerLinks"><button class="link" onclick="householdForm(&quot;register&quot;)">Create a home with an invitation</button><button class="link" onclick="householdForm(&quot;recover&quot;)">Forgot owner PIN?</button></div>'}
  <p class="muted" id="helperHint" hidden>Ask the household owner for your helper PIN. They can set it under Access.</p></section></div></div>`;
       }
       function roleHint() {
         const h = $("#n").value === "Helper";
         $("#hint").hidden = h;
+        $("#ownerLinks").hidden = h;
         $("#helperHint").hidden = !h;
       }
       function remember(r) {
         S.token = r.token;
+        S.code = r.household || "";
+        S.label = r.label || "My home";
+        localStorage.setItem("homeCode", S.code);
+        localStorage.setItem("homeLabel", S.label);
         S.role = r.role;
         localStorage.setItem("t", r.token);
         localStorage.setItem("r", r.role);
@@ -191,7 +283,11 @@
             "POST",
             setup
               ? { code: $("#code").value.trim(), pin }
-              : { name: $("#n").value, pin },
+              : {
+                  name: $("#n").value,
+                  pin,
+                  household: $("#houseCode").value.trim(),
+                },
           );
           setupCode = "";
           tokenParam = null;
@@ -270,10 +366,14 @@
       }
       views.access = async () => {
         $("#v").innerHTML =
-          `<p>Set a separate PIN for your helper. Changing a PIN signs that person out on other devices.</p>
+          `<h2>${esc(S.label)}</h2><p>${S.code ? "Household code <b>" + esc(S.code) + "</b>" : "Original home · leave the household code blank"}</p>
+ <p>Set a separate PIN for your helper. Changing a PIN signs that person out on other devices.</p>
  <form onsubmit="event.preventDefault();updatePin()"><label>Change PIN for<select id="target"><option value="helper">Helper</option><option value="owner">Owner</option></select></label>
  ${pinField("current", "Your current owner PIN", "current-password")}${pinField("newPin", "New PIN")}${pinField("again", "Confirm new PIN")}
- <button class="pri">Save PIN</button><p role="status" id="pinStatus"></p></form>`;
+ <button class="pri">Save PIN</button><p role="status" id="pinStatus"></p></form>
+ <h3>Owner recovery</h3><p>Enter your current owner PIN above to generate a replacement key.</p>
+ <button onclick="getRecovery()">Generate recovery key</button>
+ ${S.code ? "" : '<h3>Invite another household</h3><p>Create a separate home with its own owner and helper. This link never grants access to your own records.</p><button onclick="makeInvite()">Create invitation</button><div id="invitation" role="status"></div>'}`;
       };
       async function updatePin() {
         const status = $("#pinStatus"),
@@ -439,7 +539,7 @@
             )
           : "";
         $("#v").innerHTML =
-          `<div class="hero"><span class="cap">${owner() ? "Owner" : "Helper"} overview</span><h1>${greeting}</h1><p>${first ? "Let’s set up your household." : list.length ? count(list.length, "update") + " for you today." : "You’re all caught up."}</p>
+          `<div class="hero"><span class="cap">${esc(S.label)} · ${owner() ? "Owner" : "Helper"}</span><h1>${greeting}</h1><p>${first ? "Let’s set up your household." : list.length ? count(list.length, "update") + " for you today." : "You’re all caught up."}</p>
  ${btn(first ? "stock" : list.length ? "alerts" : "log", first ? "Add first item" : list.length ? "View updates" : "Log stock", "pri")}</div>
  <div class="metrics">
  ${metric("stock", "In stock", items.filter((i) => i.qty > 0).length, d.low.length + " running low", "")}
@@ -584,7 +684,7 @@
           if (d.status === "draft") {
             btns =
               S.role === "owner"
-                ? `<button class="pri" onclick="approveOrder(${d.id},'boda')">Approve · send boda</button><button onclick="approveOrder(${d.id},'self')">Approve · I'll shop</button><button onclick="decide(${d.id},'reject')">Reject</button>`
+                ? `${S.code ? "" : `<button class="pri" onclick="approveOrder(${d.id},'boda')">Approve · send boda</button>`}<button onclick="approveOrder(${d.id},'self')">Approve · I'll shop</button><button onclick="decide(${d.id},'reject')">Reject</button>`
                 : "";
           } else {
             const L = d.links || {},
@@ -599,7 +699,9 @@
                     : fs === "self"
                       ? `<p>Being shopped or collected by the owner.</p>`
                       : "") +
-              (S.role === "owner" && (fs === "unassigned" || fs === "self")
+              (!S.code &&
+              S.role === "owner" &&
+              (fs === "unassigned" || fs === "self")
                 ? `<div class="btns"><button onclick="redispatch(${d.id})">Call a boda</button>${fs === "unassigned" ? `<button onclick="shopSelf(${d.id})">I'll shop</button>` : ""}</div>`
                 : "") +
               `<div class="btns"><a class="btn" href="${esc(L.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>${L.store ? `<a class="btn" href="${esc(L.store)}" target="_blank" rel="noopener">Open store</a>` : ""}<button onclick="copyList(${d.id})">Copy</button></div><h3>On arrival</h3>` +
@@ -953,7 +1055,7 @@
         $("#v").innerHTML =
           `<p>This week: KES ${b.spent_7d.toLocaleString()}${b.weekly_budget != null ? ` of ${b.weekly_budget.toLocaleString()} (left ${b.remaining.toLocaleString()})` : ""}</p><p>Open order estimate: KES ${b.open_order_estimate.toLocaleString()}${b.unpriced_lines ? ` (+${b.unpriced_lines} without a price)` : ""}</p>
   <h3>Budget</h3><label>Weekly grocery budget KES<input id="sb" type="number" value="${b.weekly_budget ?? ""}"></label><label>People in the house<input id="sh" type="number" value="${b.household_size ?? ""}"></label><label>Free-delivery minimum KES<input id="sf" type="number" value="${b.free_delivery_min ?? 600}"></label>
-  <h3>Delivery</h3><label>Shop to buy from (spoken to the boda)<input id="sp" value="${esc(b.pickup_location)}" placeholder="Naivas Kabete"></label><label>Delivery address<input id="sa" value="${esc(b.delivery_address)}" placeholder="Lower Kabete, gate B"></label><label>House contact phone<input id="sc" type="tel" value="${esc(b.house_phone)}" placeholder="07XX XXX XXX"></label><label>When I approve an order<select id="sd"><option value="self" ${b.default_fulfilment === "self" ? "selected" : ""}>I shop myself</option><option value="boda" ${b.default_fulfilment === "boda" ? "selected" : ""}>Call a boda</option></select></label>
+  <h3>Delivery</h3><label>Shop to buy from (spoken to the boda)<input id="sp" value="${esc(b.pickup_location)}" placeholder="Naivas Kabete"></label><label>Delivery address<input id="sa" value="${esc(b.delivery_address)}" placeholder="Lower Kabete, gate B"></label><label>House contact phone<input id="sc" type="tel" value="${esc(b.house_phone)}" placeholder="07XX XXX XXX"></label><label>When I approve an order<select id="sd"><option value="self" ${b.default_fulfilment === "self" ? "selected" : ""}>I shop myself</option>${S.code ? "" : `<option value="boda" ${b.default_fulfilment === "boda" ? "selected" : ""}>Call a boda</option>`}</select></label>
   <button class="pri" onclick="saveSettings()">Save</button><p id="sm"></p>`;
       };
       async function saveSettings() {
@@ -979,7 +1081,7 @@
       views.bodas = async () => {
         const bs = await api("/bodas");
         $("#v").innerHTML =
-          `<p><small>When you approve an order with "send boda", these riders are called in this order. The first one to press 1 gets the list by SMS.</small></p>` +
+          `<p><small>Save your riders here. You can share an approved shopping list from Orders.</small></p>` +
           bs
             .map(
               (b) =>
@@ -1080,7 +1182,8 @@
             .join("") || "<p>No activity yet.</p>";
       };
 
-      if (setupCode) signIn(true);
+      if (invitation) householdForm("register");
+      else if (setupCode) signIn(true);
       else render();
     </script>
   </body>

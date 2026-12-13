@@ -662,3 +662,20 @@ pre {
 [hidden] {
   display: none !important;
 }
+.hero .cap {
+  max-width: 55%;
+  overflow-wrap: anywhere;
+}
+.login h1,
+.login p,
+.task span,
+.sheet h2 {
+  overflow-wrap: anywhere;
+}
+.login .link {
+  margin: 1px 0;
+  min-height: 36px;
+}
+.login #recovery {
+  font: 13px monospace;
+}

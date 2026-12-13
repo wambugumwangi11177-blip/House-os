@@ -30,7 +30,7 @@ orchestration/   Decides what runs. The ONLY place the LLM is called (ask.py, ll
 execution/       Deterministic Python: stock math, reorder, batches, bills, chores, meals, dispatch, notify, validator.
 app/             FastAPI app, database models, auth, routes.
 frontend/        Phone-first web app (installable PWA), served by the same service.
-tests/           11 tests covering the main flows.
+tests/           15 tests covering the main flows.
 ```
 
 **The rule that matters:** the LLM never writes to the database. It reads a snapshot computed by deterministic code, may propose actions, and `execution/validator.py` checks every proposal (known items only, sane quantities, allowed types). Valid proposals become **drafts** that the owner approves. Money, stock and permissions are always plain code.
@@ -89,8 +89,15 @@ Each user taps the bell once on their phone. iPhone needs Share, then Add to Hom
 - No live rider tracking and no payment handling. Delivery is confirmed by the helper.
 - No Alembic migrations yet.
 - Photos are stored in the database (compressed to about 1024 px). Move to object storage if volume grows.
-- One house per deployment.
+- One owner and one helper per household. New homes use invitations from the original owner.
 - Tested with automated tests and a local server only. It has not been run against real Twilio, real push services or a real phone.
 
 ## Household access
 Provide the owner a private, random one-time setup code. Store only its SHA-256 hex digest in OWNER_SETUP_SHA256. The owner selects First time here, enters the code and sets a 6–12 digit PIN. In Access, they can change either PIN with their current owner PIN. Rotating the setup digest enables a fresh owner recovery, so restrict Railway access. Do not publish setup links. A changed PIN invalidates sessions for that role. The original seed PIN variables do not override an existing account.
+
+## Multiple households
+The original home uses the public schema and a blank login code. Signed legacy sessions remain valid there. Access lets that owner issue 48-hour single-use invitations. The recipient names the household and chooses a PIN. Save the 12-character household code and the private one-time recovery key. The original owner can generate their own recovery key under Access. Resetting an owner PIN with the key issues a replacement key.
+
+PostgreSQL requires CREATE SCHEMA. The registry and hashed invitations live in public. Each new home gets a schema containing all business tables. SQLAlchemy binds each session using the household in the signed session token. SQLite development stores additional homes in sibling files. Database operators have access to all schemas. Backups cover the entire PostgreSQL database, including the registry. Scheduled jobs run per home on a single always-on web replica. Future schema migrations must run against every schema.
+
+Twilio callbacks and deployment-wide paid credentials remain exclusive to the original home. Invited homes use manual shopping list sharing and the rules-based assistant. The application never sends their household records to the original owner's AI provider.

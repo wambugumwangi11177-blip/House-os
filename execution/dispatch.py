@@ -12,6 +12,8 @@ def _pub() -> str:
 
 
 def ready(s) -> str | None:
+    if s.info.get("home"):
+        return "Automatic calls are unavailable for this home. Share your shopping list manually."
     if not dialer.DIALER.configured():
         return "Calling is not set up yet (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM)"
     if not _pub().startswith("https://"):

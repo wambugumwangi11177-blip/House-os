@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from app.db import SessionLocal
+from app.households import home_codes, open_home
 from execution import settings
 from orchestration import daily
 
@@ -38,23 +38,27 @@ def backup(day):
 def tick():
     local = datetime.now(ZoneInfo("Africa/Nairobi"))
     day = local.date().isoformat()
-    for name, hour, job in [("backup", 0, backup), ("morning", 7, daily.morning), ("evening", 17, daily.evening)]:
-        if local.hour < hour:
-            continue
-        try:
-            with SessionLocal() as session:
-                key = "job_" + name
-                if settings.get(session, key) == day:
-                    continue
-                job(day if name == "backup" else session)
-                settings.put(session, key, day)
-                session.commit()
-                log.info("Completed %s for %s", name, day)
-        except Exception as exc:
-            log.error("Job %s failed (%s), retrying in five minutes", name, type(exc).__name__)
+    for code in home_codes():
+        for name, hour, job in [("backup", 0, backup), ("morning", 7, daily.morning), ("evening", 17, daily.evening)]:
+            if local.hour < hour or (code and name == "backup"):
+                continue
+            try:
+                with open_home(code) as session:
+                    key = "job_" + name
+                    if settings.get(session, key) == day:
+                        continue
+                    job(day if name == "backup" else session)
+                    settings.put(session, key, day)
+                    session.commit()
+                    log.info("Completed %s for %s", name, day)
+            except Exception as exc:
+                log.error("Job %s failed (%s), retrying in five minutes", name, type(exc).__name__)
 
 
 async def run():
     while True:
-        await asyncio.to_thread(tick)
+        try:
+            await asyncio.to_thread(tick)
+        except Exception as exc:
+            log.error("Scheduler unavailable (%s), retrying in five minutes", type(exc).__name__)
         await asyncio.sleep(300)

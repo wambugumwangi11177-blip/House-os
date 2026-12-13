@@ -35,7 +35,7 @@ def _fallback(snap: dict, note: str = "") -> str:
 
 def handle(s, question: str) -> dict:
     snap = snapshot(s)
-    if not llm.available():
+    if s.info.get("home") or not llm.available():
         return {"answer": _fallback(snap), "staged": [], "rejected": [], "mode": "rules"}
     try:
         out = llm.ask(directives.load("ask_dashboard"), question, snap)

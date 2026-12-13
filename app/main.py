@@ -12,7 +12,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict, FiniteFloat
 from sqlalchemy import select, text
 
-from app.auth import current_user, get_db, hash_pin, owner_only, session_for
+from app import households
+from app.models import Setting
+from app.auth import original_db, current_user, get_db, hash_pin, owner_only, session_for
 from app.db import Base, SessionLocal, engine, now
 from app.models import Audit, Boda, Dispatch, Draft, Item, Photo, Recipe, User
 from app.seed import seed
@@ -25,6 +27,7 @@ from orchestration import ask as ask_flow
 @asynccontextmanager
 async def lifespan(_):
     Base.metadata.create_all(engine)
+    households.initialize()
     with SessionLocal() as s:
         seed(s)
         s.commit()
@@ -45,7 +48,7 @@ api = APIRouter(prefix="/api")
 
 
 @api.get("/health")
-def health(db=Depends(get_db)):
+def health(db=Depends(original_db)):
     db.execute(text("SELECT 1"))
     return {"status": "ok"}
 
@@ -66,7 +69,7 @@ def draft_out(d: Draft, db=None) -> dict:
     out = {"id": d.id, "kind": d.kind, "status": d.status, "source": d.source, "payload": d.payload,
            "created_at": d.created_at.isoformat()}
     if d.kind == "order":
-        disp = delivery.ADAPTER.dispatch(d.payload)
+        disp = delivery.ADAPTER.dispatch(d.payload, shared=not (db and db.info.get("home")))
         out["text"] = disp["text"]
         if d.status == "approved":
             out["links"] = disp["links"]
@@ -94,37 +97,88 @@ def _open_draft(db, id: int) -> Draft:
 # ---------- auth ----------
 class Login(BaseModel):
     name: str
-    pin: str
+    pin: str = Field(max_length=64)
+    household: str = Field(default="", max_length=20)
 
 
 _login_lock = Lock()
-_FAILS: dict[str, list[float]] = {}  # per-name lockout: 5 wrong PINs locks that name for 5 minutes (single instance)
+_FAILS = {}
 
 
-@api.post("/login")
-def login(b: Login, db=Depends(get_db)):
-    if len(b.name) > 50 or len(b.pin) > 64:
-        raise HTTPException(401, "wrong name or PIN")
-    u = db.scalar(select(User).where(User.name == b.name))
-    key = u.name if u else "<unknown>"
+def check_attempt(code, role, valid):
+    key = (code, role)
     with _login_lock:
         current = time.monotonic()
         recent = [ts for ts in _FAILS.get(key, []) if current - ts < 300]
         if len(recent) >= 5:
-            raise HTTPException(429, "too many attempts, try again in a few minutes")
-        if not u or not hmac.compare_digest(u.pin_hash, hash_pin(b.pin)):
+            raise HTTPException(429, "Too many attempts. Try again in five minutes.")
+        if not valid:
             _FAILS[key] = recent + [current]
-            raise HTTPException(401, "wrong name or PIN")
+            raise HTTPException(401, "Check your household code, role and PIN")
         _FAILS.pop(key, None)
-    return session_for(u)
+
+
+@api.post("/login")
+def login(b: Login):
+    code = b.household.strip().upper()
+    with households.open_home(code) as db:
+        u = db.scalar(select(User).where(User.name == b.name)) if len(b.name) <= 50 else None
+        check_attempt(code, u.name if u else "<unknown>", u and hmac.compare_digest(u.pin_hash, hash_pin(b.pin, code)))
+        return session_for(u)
+
 
 class Activation(BaseModel):
-    code: str = Field(max_length=100)
+    code: str = Field(min_length=1, max_length=100)
     pin: str = Field(pattern=r"^[0-9]{6,12}$")
 
 
+class Registration(Activation):
+    label: str = Field(min_length=1, max_length=60)
+
+
+@api.post("/households/invite")
+def invite(db=Depends(get_db), u=Depends(owner_only)):
+    return households.issue_invite(db)
+
+
+@api.post("/households/register")
+def register(body: Registration):
+    code, recovery = households.register(body.code, body.label, body.pin)
+    with households.open_home(code) as db:
+        return session_for(db.scalar(select(User).where(User.role == "owner"))) | {"recovery": recovery}
+
+
+class Recovery(Activation):
+    household: str = Field(default="", max_length=12)
+
+
+@api.post("/households/recover")
+def recover(body: Recovery):
+    import secrets
+    code = body.household.upper()
+    with households.open_home(code) as db:
+        users = locked_users(db)
+        row = db.get(Setting, "recovery_digest", with_for_update=True)
+        if not row or not hmac.compare_digest(row.value, households.digest(body.code)):
+            raise HTTPException(403, "Invalid recovery key")
+        pin = hash_pin(body.pin, code)
+        if any(row.pin_hash == pin for row in users.values()):
+            raise HTTPException(422, "Choose a different PIN")
+        users["owner"].pin_hash = pin
+        replacement = secrets.token_urlsafe(24)
+        row.value = households.digest(replacement)
+        db.commit()
+        with _login_lock:
+            _FAILS.pop((code, "Owner"), None)
+        return session_for(users["owner"]) | {"recovery": replacement}
+
+
+def locked_users(db):
+    return {row.role: row for row in db.scalars(select(User).order_by(User.id).with_for_update().execution_options(populate_existing=True))}
+
+
 @api.post("/activate")
-def activate(body: Activation, db=Depends(get_db)):
+def activate(body: Activation, db=Depends(original_db)):
     import hashlib
     digest = hashlib.sha256(body.code.strip().encode()).hexdigest()
     if not hmac.compare_digest(digest, os.getenv("OWNER_SETUP_SHA256", "")):
@@ -138,8 +192,24 @@ def activate(body: Activation, db=Depends(get_db)):
     settings.put(db, "owner_setup_used", digest)
     db.commit()
     with _login_lock:
-        _FAILS.pop(owner.name, None)
+        _FAILS.pop(("", owner.name), None)
     return session_for(owner)
+
+
+class RecoveryRequest(BaseModel):
+    current: str = Field(max_length=64)
+
+
+@api.post("/households/recovery-key")
+def recovery_key(body: RecoveryRequest, db=Depends(get_db), u=Depends(owner_only)):
+    import secrets
+    code = db.info.get("home", "")
+    users = locked_users(db)
+    check_attempt(code, "Owner", hmac.compare_digest(users["owner"].pin_hash, hash_pin(body.current, code)))
+    key = secrets.token_urlsafe(24)
+    settings.put(db, "recovery_digest", households.digest(key))
+    db.commit()
+    return {"recovery": key}
 
 
 class PinChange(BaseModel):
@@ -150,16 +220,17 @@ class PinChange(BaseModel):
 
 @api.post("/access")
 def change_pin(body: PinChange, db=Depends(get_db), u=Depends(owner_only)):
-    users = {row.role: row for row in db.scalars(select(User).order_by(User.id).with_for_update().execution_options(populate_existing=True))}
-    if not hmac.compare_digest(users["owner"].pin_hash, hash_pin(body.current)):
-        raise HTTPException(403, "Incorrect owner PIN")
-    if any(row.pin_hash == hash_pin(body.pin) for row in users.values()):
+    code = db.info.get("home", "")
+    users = locked_users(db)
+    check_attempt(code, "Owner", hmac.compare_digest(users["owner"].pin_hash, hash_pin(body.current, code)))
+    new_hash = hash_pin(body.pin, code)
+    if any(row.pin_hash == new_hash for row in users.values()):
         raise HTTPException(422, "Choose a different PIN")
     target = users[body.role]
-    target.pin_hash = hash_pin(body.pin)
+    target.pin_hash = new_hash
     db.commit()
     with _login_lock:
-        _FAILS.pop(target.name, None)
+        _FAILS.pop((code, target.name), None)
     return session_for(users["owner"])
 
 

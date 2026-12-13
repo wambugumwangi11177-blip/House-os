@@ -17,8 +17,8 @@ from execution import appliances, bills, budget, chores, meals, phones, prep, re
 r = APIRouter(prefix="/api")
 
 
-def photo_url(pid):
-    return f"/api/photos/{pid}?t={photo_ser.dumps(pid)}" if pid else None
+def photo_url(db, pid):
+    return f"/api/photos/{pid}?t={photo_ser.dumps([db.info.get('home', ''), pid])}" if pid else None
 
 
 # ---------- photos ----------
@@ -48,17 +48,20 @@ def upload_photo(b: PhotoIn, db=Depends(get_db), u=Depends(current_user)):
 
 
 @r.get("/photos/{id}")
-def get_photo(id: int, t: str = Query(...), db=Depends(get_db)):
+def get_photo(id: int, t: str = Query(...)):
+    from app.households import open_home
     try:
-        ok = photo_ser.loads(t, max_age=3600) == id
+        payload = photo_ser.loads(t, max_age=3600)
     except BadSignature:
-        ok = False
-    if not ok:
         raise HTTPException(403, "link expired")
-    p = db.get(Photo, id)
-    if not p:
-        raise HTTPException(404, "not found")
-    return Response(p.data, media_type=p.mime, headers={"Cache-Control": "private, max-age=3600"})
+    code, pid = payload if isinstance(payload, list) else ("", payload)
+    if pid != id:
+        raise HTTPException(403, "invalid photo")
+    with open_home(code) as db:
+        p = db.get(Photo, id)
+        if not p:
+            raise HTTPException(404, "not found")
+        return Response(p.data, media_type=p.mime, headers={"Cache-Control": "private, no-store"})
 
 
 def _check_photo(db, pid):
@@ -81,7 +84,7 @@ def chores_today(db=Depends(get_db), u=Depends(current_user)):
         l = row["log"]
         out.append({"chore_id": row["chore_id"], "name": row["name"], "needs_photo": row["needs_photo"],
                     "done": row["done"], "done_by": db.get(User, l.user_id).name if l else None,
-                    "note": l.note if l else "", "photo_url": photo_url(l.photo_id) if l else None})
+                    "note": l.note if l else "", "photo_url": photo_url(db, l.photo_id) if l else None})
     return out
 
 
@@ -314,7 +317,7 @@ def history(limit: int = 60, item_id: Optional[int] = None, db=Depends(get_db), 
     if item_id:
         q = q.where(Movement.item_id == item_id)
     return [{"ts": m.ts.isoformat(), "item": iname, "unit": unit, "delta": m.delta, "reason": m.reason, "by": uname,
-             "unit_price": m.unit_price, "photo_url": photo_url(m.photo_id)} for m, iname, unit, uname in db.execute(q)]
+             "unit_price": m.unit_price, "photo_url": photo_url(db, m.photo_id)} for m, iname, unit, uname in db.execute(q)]
 
 
 # ---------- meals & guests ----------

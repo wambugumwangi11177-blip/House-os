@@ -45,7 +45,7 @@ def notify(s, roles, title: str, body: str, url: str = "/") -> int:
     sent = 0
     subs = s.scalars(select(PushSub).join(User, User.id == PushSub.user_id).where(User.role.in_(list(roles)))).all()
     for sub in subs:
-        res = SEND(sub, {"title": title, "body": body, "url": url})
+        res = SEND(sub, {"title": title, "body": "Sign in to review your household update.", "url": url})
         if res == "gone":
             s.delete(sub)
         elif res == "ok":

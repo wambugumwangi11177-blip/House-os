@@ -14,12 +14,12 @@ def shopping_text(payload: dict) -> str:
 
 
 class LinkDelivery:
-    def dispatch(self, payload: dict) -> dict:
+    def dispatch(self, payload: dict, shared=True) -> dict:
         text = shopping_text(payload)
-        num = os.getenv("DELIVERY_WHATSAPP", "").strip().lstrip("+")
+        num = os.getenv("DELIVERY_WHATSAPP", "").strip().lstrip("+") if shared else ""
         q = urllib.parse.quote("Shopping list:\n" + text)
         links = {"whatsapp": f"https://wa.me/{num}?text={q}" if num.isdigit() else f"https://wa.me/?text={q}"}
-        if os.getenv("DELIVERY_URL"):
+        if shared and os.getenv("DELIVERY_URL"):
             links["store"] = os.getenv("DELIVERY_URL")
         return {"channel": "link", "text": text, "links": links}
 

@@ -9,7 +9,7 @@ from sqlalchemy import select
 from twilio.request_validator import RequestValidator
 from twilio.twiml.voice_response import Gather, VoiceResponse
 
-from app.auth import current_user, get_db, owner_only
+from app.auth import original_db, current_user, get_db, owner_only
 from app.models import Boda, Draft, Dispatch, PushSub
 from execution import batches, dispatch, phones
 
@@ -113,7 +113,7 @@ def _lock(db, id):
 
 
 @r.post("/twilio/voice/{id}")
-async def tw_voice(id: int, request: Request, db=Depends(get_db)):
+async def tw_voice(id: int, request: Request, db=Depends(original_db)):
     await _verified(request)
     disp = _lock(db, id)
     vr = VoiceResponse()
@@ -130,7 +130,7 @@ async def tw_voice(id: int, request: Request, db=Depends(get_db)):
 
 
 @r.post("/twilio/gather/{id}")
-async def tw_gather(id: int, request: Request, db=Depends(get_db)):
+async def tw_gather(id: int, request: Request, db=Depends(original_db)):
     p = await _verified(request)
     disp = _lock(db, id)
     vr = VoiceResponse()
@@ -148,7 +148,7 @@ async def tw_gather(id: int, request: Request, db=Depends(get_db)):
 
 
 @r.post("/twilio/status/{id}")
-async def tw_status(id: int, request: Request, db=Depends(get_db)):
+async def tw_status(id: int, request: Request, db=Depends(original_db)):
     p = await _verified(request)
     disp = _lock(db, id)
     if disp:

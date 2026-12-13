@@ -1,6 +1,11 @@
 # House OS: user guide
 
-Two people use the app. Sign in with your name (Owner or Helper) and PIN.
+Sign in with your household code, role and PIN. Leave the code blank for the original home.
+
+## Create or recover a home
+
+The original owner can open Access and choose Create invitation. Share the link privately with one new owner. It expires after 48 hours and works once. The recipient chooses a household name and PIN, then saves the household code and recovery key. Keep the recovery key private. In Access, set a separate helper PIN and share that PIN and household code with the helper. For lost owner PINs use Forgot owner PIN and save the replacement recovery key. A helper who loses a PIN should ask their owner to replace it.
+
 
 ## Helper (the person who runs the house day to day)
 Tabs: stock, log, orders, chores, meals, appliances.
