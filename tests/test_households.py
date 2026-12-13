@@ -556,10 +556,27 @@ def test_qwen_routing_consent(monkeypatch):
 
     monkeypatch.setattr(httpx, "post", reply)
     llm.complete(llm.MODELS[1], "", "", {})
-    llm.complete(llm.MODELS[1], "", "", {}, True)
-    llm.complete(llm.MODELS[0], "", "", {}, True)
-    assert (
-        seen[0]["zdr"]
-        and seen[1]["data_collection"] == "allow"
-        and seen[2]["data_collection"] == "deny"
-    )
+    llm.complete(llm.ALTERNATE, "", "", {})
+    llm.complete(llm.RESERVE_MODEL, "", "", {})
+    assert seen[0]["zdr"] and seen[1]["zdr"] and seen[2]["data_collection"] == "deny"
+
+
+def test_live_route_order_when_qwen_missing(monkeypatch):
+    from orchestration import llm
+    import httpx
+
+    seen = []
+
+    def send(model, *args):
+        seen.append(model)
+        if model.startswith("qwen/"):
+            httpx.Response(
+                404, request=httpx.Request("POST", "https://openrouter.ai")
+            ).raise_for_status()
+        if model == llm.MODELS[0]:
+            raise ValueError("invalid")
+        return {"model": model, "answer": "Ready", "proposals": []}
+
+    monkeypatch.setattr(llm, "complete", send)
+    assert llm.ask("test", "q", {})["model"] == llm.RESERVE_MODEL
+    assert seen == [*llm.MODELS, llm.ALTERNATE, llm.RESERVE_MODEL]

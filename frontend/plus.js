@@ -107,7 +107,7 @@ views.automate = async () => {
           Object.entries({
             jobs: "Daily jobs",
             push: "Push notifications",
-            cloud: "OpenRouter (DeepSeek V4 Flash or Qwen)",
+            cloud: "OpenRouter (DeepSeek or Qwen)",
             daraja: "Daraja merchant lookup",
             dispatch: "Twilio dispatch",
           })

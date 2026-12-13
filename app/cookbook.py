@@ -119,7 +119,6 @@ def save(b: Save, db=Depends(get_db), u=Depends(current_user)):
 
 
 class Idea(BaseModel):
-    standard: bool = False
     personalize: bool = False
     style: Literal["Practical", "Creative"]
     request: str = Field(default="", max_length=300)
@@ -157,7 +156,7 @@ def propose(b: Idea, db=Depends(get_db), u=Depends(owner_only)):
         return checked(data, items)
 
     try:
-        raw = llm.ask(PROMPT, b.style + " · " + b.request, context, review, b.standard)
+        raw = llm.ask(PROMPT, b.style + " · " + b.request, context, review)
         return review(raw)
     except Exception:
         raise HTTPException(
@@ -203,27 +202,17 @@ def sample_ideas():
     except Exception:
         llm.log.warning("House AI answer unavailable")
     for style, routes in [
-        ("Practical", [(llm.MODELS[0], False)]),
-        (
-            "Creative",
-            [
-                (llm.MODELS[1], False),
-                (llm.MODELS[1], True),
-                (llm.ALTERNATE, False),
-                (llm.RESERVE_MODEL, False),
-                (llm.MODELS[0], False),
-            ],
-        ),
+        ("Practical", llm.MODELS),
+        ("Creative", reversed(llm.MODELS)),
     ]:
-        for model, standard in routes:
+        for model in routes:
             try:
-                raw = llm.complete(
+                raw = llm.routed(
                     model,
                     PROMPT,
                     style
                     + " ugali for four with a tomato side. Include maize flour as a tracked ingredient.",
                     dict(food=food),
-                    standard,
                 )
                 draft = checked(
                     raw, {x["name"]: SimpleNamespace(qty=x["available"]) for x in food}
@@ -232,10 +221,9 @@ def sample_ideas():
                     raise ValueError()
                 SAMPLES[style] = draft
                 llm.log.info(
-                    "House AI sample validated %s %s standard=%s",
+                    "House AI sample validated %s %s",
                     style,
                     draft["model"],
-                    standard,
                 )
                 break
             except Exception as e:

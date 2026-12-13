@@ -70,7 +70,7 @@ def _fallback(snap: dict, note: str = "") -> str:
     return " ".join(parts) + note
 
 
-def handle(s, question: str, cloud=False, standard=False) -> dict:
+def handle(s, question: str, cloud=False) -> dict:
     snap = snapshot(s)
     q = question.casefold()
     if any(x in q for x in ("preference", "memory", "remember", "house rule")):
@@ -210,7 +210,7 @@ def handle(s, question: str, cloud=False, standard=False) -> dict:
         snap["usage_patterns"] = info["patterns"][:12]
         snap["frequently_cooked"] = info["frequent"]
         snap["items"] = snap["items"][:120]
-        out = llm.ask(directives.load("ask_dashboard"), question, snap, None, standard)
+        out = llm.ask(directives.load("ask_dashboard"), question, snap)
     except Exception:
         return {
             "answer": _fallback(

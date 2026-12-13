@@ -41,7 +41,7 @@ def reserve(db):
         return True
 
 
-def complete(model, system, question, snapshot, standard=False):
+def complete(model, system, question, snapshot):
     content = json.dumps(
         {"context": snapshot, "request": question}, default=str, ensure_ascii=False
     )
@@ -54,7 +54,7 @@ def complete(model, system, question, snapshot, standard=False):
             **(
                 {"data_collection": "deny"}
                 if model.startswith("deepseek/")
-                else ({"data_collection": "allow"} if standard else {"zdr": True})
+                else {"zdr": True}
             ),
             "max_price": {
                 "prompt": 0.20,
@@ -147,25 +147,25 @@ def complete(model, system, question, snapshot, standard=False):
     }
 
 
-def routed(model, system, question, snapshot, standard=False):
+def routed(model, system, question, snapshot):
     try:
-        return complete(model, system, question, snapshot, standard)
+        return complete(model, system, question, snapshot)
     except httpx.HTTPStatusError as exc:
         # Only try regional alternatives on a missing route. Keep the privacy mode.
         if model != MODELS[1] or exc.response.status_code != 404:
             raise
         try:
-            return complete(ALTERNATE, system, question, snapshot, standard)
+            return complete(ALTERNATE, system, question, snapshot)
         except httpx.HTTPStatusError as outage:
             if outage.response.status_code != 404:
                 raise
-            return complete(RESERVE_MODEL, system, question, snapshot, standard)
+            return complete(RESERVE_MODEL, system, question, snapshot)
 
 
-def ask(system, question, snapshot, validate=None, standard=False):
+def ask(system, question, snapshot, validate=None):
     for model in MODELS:
         try:
-            data = routed(model, system, question, snapshot, standard)
+            data = routed(model, system, question, snapshot)
             if validate:
                 validate(data)
             elif not isinstance(data["answer"], str) or not data["answer"].strip():
