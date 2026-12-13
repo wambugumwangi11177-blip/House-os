@@ -404,7 +404,11 @@ def test_ai_failover_and_validation(monkeypatch):
 
     def reply(url, json, **kwargs):
         assert url == "https://openrouter.ai/api/v1/chat/completions"
-        assert json["provider"]["data_collection"] == "deny"
+        assert (
+            json["provider"].get("data_collection") == "deny"
+            if json["model"] == llm.MODELS[0]
+            else json["provider"].get("zdr") is True
+        )
         seen.append(json["model"])
         return httpx.Response(
             200,
@@ -492,22 +496,70 @@ def test_unusual_week():
 def test_alternate_only_for_missing_qwen_route(monkeypatch):
     from orchestration import llm
     import httpx
-    seen=[]
-    def send(model,*args):
+
+    seen = []
+
+    def send(model, *args):
         seen.append(model)
-        if model==llm.MODELS[1]:
-            httpx.Response(404,request=httpx.Request("POST","https://openrouter.ai")).raise_for_status()
-        return {"answer":"ok","model":model}
-    monkeypatch.setattr(llm,"complete",send)
-    assert llm.routed(llm.MODELS[1],"test","hello",{})["model"]==llm.ALTERNATE
-    assert seen==[llm.MODELS[1],llm.ALTERNATE]
+        if model == llm.MODELS[1]:
+            httpx.Response(
+                404, request=httpx.Request("POST", "https://openrouter.ai")
+            ).raise_for_status()
+        return {"answer": "ok", "model": model}
+
+    monkeypatch.setattr(llm, "complete", send)
+    assert llm.routed(llm.MODELS[1], "test", "hello", {})["model"] == llm.ALTERNATE
+    assert seen == [llm.MODELS[1], llm.ALTERNATE]
 
 
 def test_sample_generation(monkeypatch):
     from app import cookbook
     from orchestration import llm
-    monkeypatch.setattr(cookbook,"SAMPLES",{})
-    monkeypatch.setattr(llm,"ask",lambda *args:dict(answer="3 kg",model="test",proposals=[]))
-    monkeypatch.setattr(llm,"routed",lambda model,*args:dict(model=model,proposals=[dict(name="Ugali",servings=4,ingredients=[dict(item="maize flour",qty=.4)],steps="Stir thoroughly.")]))
+
+    monkeypatch.setattr(cookbook, "SAMPLES", {})
+    monkeypatch.setattr(
+        llm, "ask", lambda *args: dict(answer="3 kg", model="test", proposals=[])
+    )
+    monkeypatch.setattr(
+        llm,
+        "routed",
+        lambda model, *args: dict(
+            model=model,
+            proposals=[
+                dict(
+                    name="Ugali",
+                    servings=4,
+                    ingredients=[dict(item="maize flour", qty=0.4)],
+                    steps="Stir thoroughly.",
+                )
+            ],
+        ),
+    )
     cookbook.sample_ideas()
-    assert set(cookbook.SAMPLES)=={"Practical","Creative"}
+    assert set(cookbook.SAMPLES) == {"Practical", "Creative"}
+
+
+def test_qwen_routing_consent(monkeypatch):
+    import httpx
+    from orchestration import llm
+
+    seen = []
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+
+    def reply(url, json, **kwargs):
+        seen.append(json["provider"])
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={"choices": [{"message": {"content": "{}"}}]},
+        )
+
+    monkeypatch.setattr(httpx, "post", reply)
+    llm.complete(llm.MODELS[1], "", "", {})
+    llm.complete(llm.MODELS[1], "", "", {}, True)
+    llm.complete(llm.MODELS[0], "", "", {}, True)
+    assert (
+        seen[0]["zdr"]
+        and seen[1]["data_collection"] == "allow"
+        and seen[2]["data_collection"] == "deny"
+    )

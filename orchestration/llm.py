@@ -41,7 +41,7 @@ def reserve(db):
         return True
 
 
-def complete(model, system, question, snapshot):
+def complete(model, system, question, snapshot, standard=False):
     content = json.dumps(
         {"context": snapshot, "request": question}, default=str, ensure_ascii=False
     )
@@ -51,7 +51,11 @@ def complete(model, system, question, snapshot):
         model=model,
         provider={
             "sort": "price",
-            "data_collection": "deny",
+            **(
+                {"data_collection": "deny"}
+                if model == MODELS[0]
+                else ({"data_collection": "allow"} if standard else {"zdr": True})
+            ),
             "max_price": {
                 "prompt": 0.20,
                 "completion": 1.5 if model == ALTERNATE else 0.65,
@@ -122,25 +126,25 @@ def complete(model, system, question, snapshot):
     }
 
 
-def routed(model, system, question, snapshot):
+def routed(model, system, question, snapshot, standard=False):
     try:
-        return complete(model, system, question, snapshot)
+        return complete(model, system, question, snapshot, standard)
     except httpx.HTTPStatusError as exc:
-        # A 404 has no billable completion. Preserve the same price and privacy filters.
+        # Only try regional alternatives on a missing route. Keep the privacy mode.
         if model != MODELS[1] or exc.response.status_code != 404:
             raise
         try:
-            return complete(ALTERNATE, system, question, snapshot)
+            return complete(ALTERNATE, system, question, snapshot, standard)
         except httpx.HTTPStatusError as outage:
             if outage.response.status_code != 404:
                 raise
-            return complete(RESERVE_MODEL, system, question, snapshot)
+            return complete(RESERVE_MODEL, system, question, snapshot, standard)
 
 
-def ask(system, question, snapshot, validate=None):
+def ask(system, question, snapshot, validate=None, standard=False):
     for model in MODELS:
         try:
-            data = routed(model, system, question, snapshot)
+            data = routed(model, system, question, snapshot, standard)
             if validate:
                 validate(data)
             elif not isinstance(data["answer"], str) or not data["answer"].strip():

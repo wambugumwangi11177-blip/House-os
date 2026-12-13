@@ -510,13 +510,14 @@ def prep_plan(b: PrepIn, db=Depends(get_db), u=Depends(current_user)):
 
 # ---------- ask dashboard ----------
 class AskIn(BaseModel):
+    standard: bool = False
     cloud: bool = False
     question: str
 
 
 @api.post("/ask")
 def ask(b: AskIn, db=Depends(get_db), u=Depends(owner_only)):
-    out = ask_flow.handle(db, b.question[:500], b.cloud)
+    out = ask_flow.handle(db, b.question[:500], b.cloud,b.standard)
     db.commit()
     return out
 

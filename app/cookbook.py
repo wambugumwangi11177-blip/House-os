@@ -119,6 +119,7 @@ def save(b: Save, db=Depends(get_db), u=Depends(current_user)):
 
 
 class Idea(BaseModel):
+    standard: bool = False
     personalize: bool = False
     style: Literal["Practical", "Creative"]
     request: str = Field(default="", max_length=300)
@@ -156,7 +157,7 @@ def propose(b: Idea, db=Depends(get_db), u=Depends(owner_only)):
         return checked(data, items)
 
     try:
-        raw = llm.ask(PROMPT, b.style + " · " + b.request, context, review)
+        raw = llm.ask(PROMPT, b.style + " · " + b.request, context, review, b.standard)
         return review(raw)
     except Exception:
         raise HTTPException(
@@ -203,13 +204,24 @@ def sample_ideas():
         llm.log.warning("House AI answer unavailable")
     for model, style in zip(llm.MODELS, ("Practical", "Creative")):
         try:
-            raw = llm.routed(
-                model,
-                PROMPT,
-                style
-                + " ugali for four with a tomato side. Include maize flour as a tracked ingredient.",
-                dict(food=food),
-            )
+
+            def route(standard):
+                return llm.routed(
+                    model,
+                    PROMPT,
+                    style
+                    + " ugali for four with a tomato side. Include maize flour as a tracked ingredient.",
+                    dict(food=food),
+                    standard,
+                )
+
+            try:
+                raw = route(False)
+            except Exception:
+                if model != llm.MODELS[1]:
+                    raise
+                llm.log.info("Testing standard routing for fictional ingredients only")
+                raw = route(True)
             draft = checked(
                 raw, {x["name"]: SimpleNamespace(qty=x["available"]) for x in food}
             )

@@ -1180,6 +1180,7 @@ aside button.on {
   }
 }
 #cloud,
+input[name="standard"],
 input[name="personalize"] {
   width: 18px;
   height: 18px;

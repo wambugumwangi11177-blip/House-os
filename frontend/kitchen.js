@@ -83,7 +83,7 @@ function kitchenTab(k) {
                 "",
                 'maxlength=300 placeholder="e.g. Soft ugali for four"',
               ) +
-                '<label><input type="checkbox" name="personalize"> Include saved food preferences, recipe ratings and frequently cooked dishes</label>',
+                '<label><input type="checkbox" name="personalize"> Include saved food preferences, recipe ratings and frequently cooked dishes</label><label><input type="checkbox" name="standard"> Allow standard Qwen routing for this request. Providers may retain the submitted data. Leave off for restricted Qwen routing (abuse prevention logs possible).</label>',
               "Generate AI draft",
             ),
         )
@@ -231,10 +231,12 @@ function localIdeas(creative) {
     .sort((a, b) => b.hits / b.total - a.hits / a.total);
 }
 async function askKitchen(d, f) {
+  f.elements.standard.checked = false;
   const r = await api("/recipes/idea", "POST", {
     style: modeDish,
     request: d.request,
     personalize: !!d.personalize,
+    standard: !!d.standard,
   });
   if (f.isConnected && r) recipeEditor(r);
 }
