@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>House OS</title>
+<link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#1f6f4a"><link rel="apple-touch-icon" href="/icon-192.png">
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--line:#ddd;--bad:#c0392b;--acc:#1f6f4a}
+@media(prefers-color-scheme:dark){:root{--bg:#141414;--fg:#eee;--mut:#999;--line:#333;--bad:#ff6b5b;--acc:#4cc38a}}
+body{margin:0;font:16px system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+#app{max-width:520px;margin:0 auto;padding:12px}
+nav{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}
+button,select,input,textarea{font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);width:100%;box-sizing:border-box;margin:4px 0}
+button{cursor:pointer;width:auto}nav button.on,.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+.row{border-bottom:1px solid var(--line);padding:8px 0;display:grid;grid-template-columns:1fr auto}
+.row small{grid-column:1/-1;color:var(--mut)}.low b{color:var(--bad)}.bad{color:var(--bad)}
+.card{border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0}
+.btns{display:flex;gap:6px;flex-wrap:wrap}h1,h3{margin:8px 0}pre{white-space:pre-wrap;margin:6px 0}
+label{display:block;color:var(--mut);font-size:14px;margin-top:6px}
+a.btn{display:inline-block;padding:10px;border:1px solid var(--line);border-radius:8px;color:var(--fg);text-decoration:none}
+.card.low{border-color:var(--bad)}
+</style></head><body><div id="app"></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const S={token:localStorage.getItem("t"),role:localStorage.getItem("r"),tab:"stock"};
+const views={};
+async function api(p,m="GET",b){
+  const r=await fetch("/api"+p,{method:m,headers:{"Content-Type":"application/json",...(S.token?{Authorization:"Bearer "+S.token}:{})},body:b?JSON.stringify(b):undefined});
+  if(r.status===401&&p!=="/login"){logout();throw new Error("Signed out")}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(typeof j.detail==="string"?j.detail:"Request failed");
+  return j}
+function logout(){localStorage.removeItem("t");localStorage.removeItem("r");S.token=null;render()}
+async function login(){try{const r=await api("/login","POST",{name:$("#n").value,pin:$("#p").value});
+  S.token=r.token;S.role=r.role;localStorage.setItem("t",r.token);localStorage.setItem("r",r.role);S.tab="stock";render()}
+  catch(e){$("#err").textContent=e.message}}
+function go(t){S.tab=t;render()}
+function render(){
+  if(!S.token){$("#app").innerHTML=`<h1>House OS</h1><select id="n"><option>Owner</option><option>Helper</option></select><input id="p" type="password" inputmode="numeric" placeholder="PIN"><button class="pri" onclick="login()">Sign in</button><p id="err" class="bad"></p>`;return}
+  const tabs=S.role==="owner"?["stock","log","orders","meals","recipes","chores","bills","appliances","bodas","settings","history","ask"]:["stock","log","orders","chores","meals","appliances"];
+  $("#app").innerHTML=`<nav>${tabs.map(t=>`<button class="${t===S.tab?"on":""}" onclick="go('${t}')">${t}</button>`).join("")}<button onclick="enablePush()" title="Notifications">🔔</button><button onclick="logout()">out</button></nav><div id="v"></div>`;
+  views[S.tab]().catch(e=>{if($("#v"))$("#v").innerHTML=`<p class="bad">${esc(e.message)}</p>`})}
+
+views.stock=async()=>{
+  const [d,items]=await Promise.all([api("/dashboard"),api("/items")]);
+  items.sort((a,b)=>b.low-a.low||a.name.localeCompare(b.name));
+  const rows=items.map(i=>`<div class="row ${i.low?"low":""}"><b>${esc(i.name)}</b><span>${i.qty} ${esc(i.unit)}</span><small>par ${i.par_level}${i.days_left!=null?` · ~${i.days_left}d left`:""}${i.batches.length?" · "+i.batches.map(b=>b.qty+" exp "+b.expiry_date.slice(5)).join(", "):""}</small></div>`).join("");
+  const form=S.role!=="owner"?"":`<h3>Add item</h3><input id="an" placeholder="Name"><select id="ac"><option>food</option><option>supplies</option><option>soap</option><option>appliance</option><option>other</option></select><input id="au" placeholder="Unit (kg, L, pcs)"><input id="aq" type="number" step="any" placeholder="Quantity now"><input id="ap" type="number" step="any" placeholder="Par level (reorder at)"><input id="ar" type="number" step="any" placeholder="Usual reorder qty"><button class="pri" onclick="addItem()">Add</button><p id="am" class="bad"></p>`;
+  $("#v").innerHTML=banner(d)+rows+form}
+async function addItem(){try{await api("/items","POST",{name:$("#an").value,category:$("#ac").value,unit:$("#au").value||"pcs",qty:+$("#aq").value||0,par_level:+$("#ap").value||0,reorder_qty:+$("#ar").value||0});render()}catch(e){$("#am").textContent=e.message}}
+
+function banner(d){let h="";
+  if(d.expiring.length)h+=`<div class="card ${d.expiring.some(e=>e.expired)?"low":""}"><b>Expiring</b>`+d.expiring.map(e=>`<div class="row"><span>${esc(e.name)} ${e.qty} ${esc(e.unit)} · ${e.expired?"EXPIRED ":""}${e.expiry_date}</span>${e.expired?`<button onclick="discardBatch(${e.batch_id})">Discard</button>`:""}</div>`).join("")+`</div>`;
+  if(d.bills_due&&d.bills_due.length)h+=`<p class="bad">Bills: ${d.bills_due.map(b=>esc(b.name)+" "+b.next_due+(b.overdue?" (overdue)":"")).join(", ")}</p>`;
+  if(d.appliance_alerts.length)h+=`<p class="bad">Appliances: ${d.appliance_alerts.map(a=>esc(a.appliance)+" "+esc(a.type)+" "+a.date).join(", ")}</p>`;
+  if(d.chores.due)h+=`<p>Chores today: ${d.chores.done}/${d.chores.due}</p>`;
+  if(d.budget&&d.budget.weekly_budget!=null)h+=`<p>Spent this week: KES ${d.budget.spent_7d.toLocaleString()} of ${d.budget.weekly_budget.toLocaleString()}</p>`;
+  return h}
+const td=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+async function upload(inp){const f=inp&&inp.files&&inp.files[0];if(!f)return null;
+  const bmp=await createImageBitmap(f);const sc=Math.min(1,1024/Math.max(bmp.width,bmp.height));
+  const cv=document.createElement("canvas");cv.width=Math.round(bmp.width*sc);cv.height=Math.round(bmp.height*sc);
+  cv.getContext("2d").drawImage(bmp,0,0,cv.width,cv.height);
+  return (await api("/photos","POST",{data_url:cv.toDataURL("image/jpeg",0.7)})).id}
+
+views.log=async()=>{
+  const items=await api("/items");
+  $("#v").innerHTML=`<select id="li">${items.map(i=>`<option value="${i.id}">${esc(i.name)} (${i.qty} ${esc(i.unit)})</option>`).join("")}</select><input id="lq" type="number" step="any" placeholder="Quantity"><input id="lp" type="number" step="any" placeholder="Price per unit KES (restock, optional)"><label>Expiry date (restock)<input id="le" type="date"></label><label>Shelf photo (optional)<input id="lf" type="file" accept="image/*" capture="environment"></label><div class="btns"><button onclick="mv('use')">Used</button><button onclick="mv('restock')">Restocked</button><button onclick="mv('waste')">Wasted</button></div><p id="msg"></p>`}
+async function mv(reason){const m=$("#msg");try{const pid=await upload($("#lf"));
+  await api("/movements","POST",{item_id:+$("#li").value,qty:+$("#lq").value,reason,expiry_date:$("#le").value||null,unit_price:$("#lp").value?+$("#lp").value:null,photo_id:pid});
+  await views.log();$("#msg").textContent="Logged ✓"}catch(e){m.className="bad";m.textContent=e.message}}
+
+views.orders=async()=>{
+  const ds=await api("/drafts");window.DR={};ds.forEach(d=>DR[d.id]=d);
+  $("#v").innerHTML=(S.role==="owner"?`<button onclick="refreshOrder()">Refresh from stock</button>`:"")+(ds.length?ds.map(card).join(""):"<p>Nothing pending.</p>");
+  if(ds.some(d=>d.fulfil_status==="dispatching"))setTimeout(()=>{if(S.tab==="orders"&&S.token)render()},8000)}
+function card(d){
+  let body="",btns="";
+  if(d.kind==="order"){
+    const est=d.est_total?`<p><b>Est. KES ${d.est_total.toLocaleString()}</b>${d.unpriced?` <small>(+${d.unpriced} without a price)</small>`:""}${d.free_delivery_gap?`<br><small>KES ${d.free_delivery_gap.toLocaleString()} more to reach free delivery</small>`:""}</p>`:"";
+    body=est+`<pre>${esc(d.text)}</pre>`;
+    if(d.status==="draft"){btns=S.role==="owner"?`<button class="pri" onclick="approveOrder(${d.id},'boda')">Approve · send boda</button><button onclick="approveOrder(${d.id},'self')">Approve · I'll shop</button><button onclick="decide(${d.id},'reject')">Reject</button>`:""}
+    else{const L=d.links||{},fs=d.fulfil_status;
+      body+=(fs==="dispatching"?`<p>Calling bodas… ${(d.dispatches||[]).map(x=>esc(x.boda)+": "+esc(x.status)).join(", ")}</p>`
+        :fs==="accepted"&&d.boda?`<p><b>${esc(d.boda.name)}</b> is on it · <a href="tel:${esc(d.boda.phone)}">${esc(d.boda.phone)}</a></p>`
+        :fs==="unassigned"?`<p class="bad">No boda accepted this order.</p>`
+        :fs==="self"?`<p>Being shopped or collected by the owner.</p>`:"")
+        +(S.role==="owner"&&(fs==="unassigned"||fs==="self")?`<div class="btns"><button onclick="redispatch(${d.id})">Call a boda</button>${fs==="unassigned"?`<button onclick="shopSelf(${d.id})">I'll shop</button>`:""}</div>`:"")
+        +`<div class="btns"><a class="btn" href="${esc(L.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>${L.store?`<a class="btn" href="${esc(L.store)}" target="_blank" rel="noopener">Open store</a>`:""}<button onclick="copyList(${d.id})">Copy</button></div><h3>On arrival</h3>`+d.payload.lines.map(l=>`<label>${esc(l.name)} (${l.qty} ${esc(l.unit)}) received<input id="rq${l.item_id}" type="number" min="0" max="${l.qty}" step="any" value="${l.qty}" required><input id="rp${l.item_id}" type="number" step="any" placeholder="price per unit KES (optional)"><input id="re${l.item_id}" type="date" title="Expiry (optional)"></label>`).join("");
+      btns=`<button class="pri" onclick="receive(${d.id})">Mark received</button>`}}
+  else{body=`<b>New recipe: ${esc(d.payload.name)}</b> (${d.payload.servings})<pre>${esc(d.payload.ingredients.map(i=>i.item+": "+i.qty).join("\n"))}</pre>`;
+    btns=`<button class="pri" onclick="decide(${d.id},'approve')">Save recipe</button><button onclick="decide(${d.id},'reject')">Reject</button>`}
+  return `<div class="card"><small>${esc(d.kind)} · ${esc(d.status)} · ${esc(d.source)}</small>${body}<div class="btns">${btns}</div></div>`}
+function copyList(id){navigator.clipboard.writeText(DR[id].text).then(()=>alert("Copied"))}
+async function receive(id){try{const prices={},expiries={},received={};DR[id].payload.lines.forEach(l=>{const q=$("#rq"+l.item_id);if(!q.checkValidity())throw new Error("Check received quantities");received[l.item_id]=+q.value;const v=$("#rp"+l.item_id).value,e=$("#re"+l.item_id).value;if(v)prices[l.item_id]=+v;if(e)expiries[l.item_id]=e});if(DR[id].payload.lines.some(l=>received[l.item_id]<l.qty)&&!confirm("Close this order with a short delivery? Only received quantities will be added."))return;await api(`/drafts/${id}/receive`,"POST",{received,prices,expiries});render()}catch(e){alert(e.message)}}
+async function refreshOrder(){await api("/drafts/refresh","POST");render()}
+async function decide(id,a){try{await api(`/drafts/${id}/${a}`,"POST",a==="receive"?{}:undefined);render()}catch(e){alert(e.message)}}
+
+views.recipes=async()=>{
+  const [rs,cc]=await Promise.all([api("/recipes"),api("/recipes/can-cook")]);
+  const ok=new Set(cc.map(r=>r.id));
+  const form=S.role!=="owner"?"":`<h3>Add recipe</h3><input id="rn" placeholder="Name"><input id="rs" type="number" placeholder="Servings" value="2"><textarea id="ri" rows="4" placeholder="One per line: item:qty&#10;rice:0.4&#10;eggs:4"></textarea><button class="pri" onclick="addRecipe()">Save</button><p id="rm" class="bad"></p>`;
+  $("#v").innerHTML=rs.map(r=>`<div class="card"><b>${esc(r.name)}</b> ${ok.has(r.id)?"✓ in stock":""}<br><small>${esc(r.ingredients.map(i=>i.item+" "+i.qty).join(", "))}</small></div>`).join("")+form}
+async function addRecipe(){try{
+  const ingredients=$("#ri").value.split("\n").map(l=>l.split(":")).filter(p=>p.length===2).map(p=>({item:p[0].trim(),qty:+p[1]}));
+  await api("/recipes","POST",{name:$("#rn").value,servings:+$("#rs").value||2,ingredients});render()}catch(e){$("#rm").textContent=e.message}}
+
+views.ask=async()=>{$("#v").innerHTML=`<textarea id="q" rows="3" placeholder="How is the house doing? What can I cook tonight?"></textarea><button class="pri" onclick="askQ()">Ask</button><div id="ans"></div>`};
+async function askQ(){$("#ans").textContent="Thinking…";try{
+  const r=await api("/ask","POST",{question:$("#q").value});
+  $("#ans").innerHTML=`<p>${esc(r.answer).replace(/\n/g,"<br>")}</p>`+(r.staged.length?`<p><small>${r.staged.length} suggestion(s) added to Orders for your approval.</small></p>`:"")+(r.rejected.length?`<p class="bad"><small>${r.rejected.length} suggestion(s) blocked by the validator.</small></p>`:"")}
+  catch(e){$("#ans").textContent=e.message}}
+views.meals=async()=>{
+  const [ms,rs]=await Promise.all([api("/meals?start="+td()),api("/recipes")]);
+  let h=ms.length?ms.map(m=>`<div class="row"><b>${m.date.slice(5)} ${esc(m.meal)}</b><span>${m.servings} ppl</span><small>${esc(m.name)}</small></div>`).join(""):"<p>No meals planned yet.</p>";
+  if(S.role==="owner")h+=`<div class="btns"><button class="pri" onclick="suggestMeals()">Suggest week</button><button onclick="mealsToOrder()">Add shortfall to order</button></div><div id="sg"></div><h3>Guests</h3><input id="gp" type="number" placeholder="How many people"><div>${rs.map(r=>`<label><input type="checkbox" class="gr" value="${r.id}" style="width:auto"> ${esc(r.name)}</label>`).join("")}</div><div class="btns"><button onclick="guests(false)">Check stock</button><button class="pri" onclick="guests(true)">Add shortfall to order</button></div><div id="gout"></div>`;
+  $("#v").innerHTML=h}
+async function suggestMeals(){try{const s=await api("/meals/suggest","POST",{start:td(),days:7});window.SG=s;
+  $("#sg").innerHTML=s.length?s.map(x=>`<div class="row"><b>${x.date.slice(5)}</b><span>${x.servings} ppl</span><small>${esc(x.name)}</small></div>`).join("")+`<button class="pri" onclick="saveMeals()">Save this plan</button>`:"<p class=bad>Add recipes first.</p>"}catch(e){$("#sg").textContent=e.message}}
+async function saveMeals(){try{await api("/meals","PUT",{entries:SG.map(x=>({on_date:x.date,meal:x.meal,recipe_id:x.recipe_id,servings:x.servings}))});render()}catch(e){alert(e.message)}}
+async function mealsToOrder(){try{const r=await api("/meals/to-order","POST",{start:td(),days:7});alert(r.added?r.added+" item(s) added to the order draft":"Nothing missing for this plan")}catch(e){alert(e.message)}}
+async function guests(add){try{const ids=[...document.querySelectorAll(".gr:checked")].map(x=>+x.value);
+  const r=await api("/guests","POST",{people:+$("#gp").value,recipe_ids:ids,add_to_order:add});
+  $("#gout").innerHTML=(r.plan.missing.length?"<p class=bad>Short: "+r.plan.missing.map(m=>esc(m.item)+" "+m.short+" "+esc(m.unit)).join(", ")+"</p>":"<p>Everything is in stock.</p>")+(add?`<p>${r.added} item(s) added to the order draft.</p>`:"")}catch(e){$("#gout").textContent=e.message}}
+
+views.chores=async()=>{
+  const cs=await api("/chores/today");
+  let h=cs.length?cs.map(c=>`<div class="card"><b>${esc(c.name)}</b> ${c.done?"✓ "+esc(c.done_by):""}${c.photo_url?` <a href="${esc(c.photo_url)}" target="_blank" rel="noopener">photo</a>`:""}${c.done?"":`${c.needs_photo?`<label>Photo required<input type="file" accept="image/*" capture="environment" id="cp${c.chore_id}"></label>`:""}<button class="pri" onclick="doneChore(${c.chore_id},${c.needs_photo})">Done</button>`}</div>`).join(""):"<p>Nothing due today.</p>";
+  if(S.role==="owner"){const rp=await api("/chores/report");
+    h+=`<h3>Last 7 days: ${rp.rate==null?"no data":rp.rate+"% done"}</h3>`+rp.days.filter(d=>d.missed.length).map(d=>`<small class="bad">${d.date.slice(5)} missed: ${esc(d.missed.join(", "))}</small><br>`).join("")+`<h3>Add chore</h3><input id="cn" placeholder="Chore"><select id="cf"><option value="daily">daily</option><option value="weekly">weekly</option><option value="monthly">monthly</option></select><input id="cd" type="number" placeholder="Weekly: 0=Mon..6=Sun. Monthly: day 1-28"><label><input type="checkbox" id="cph" style="width:auto"> Needs photo</label><button class="pri" onclick="addChore()">Add</button><p id="cm" class="bad"></p>`}
+  $("#v").innerHTML=h}
+async function doneChore(id,np){try{const pid=np?await upload($("#cp"+id)):null;await api(`/chores/${id}/done`,"POST",{photo_id:pid});render()}catch(e){alert(e.message)}}
+async function addChore(){try{await api("/chores","POST",{name:$("#cn").value,frequency:$("#cf").value,day:+$("#cd").value||0,needs_photo:$("#cph").checked});render()}catch(e){$("#cm").textContent=e.message}}
+
+views.bills=async()=>{
+  const r=await api("/bills");
+  $("#v").innerHTML=`<p>Monthly total ≈ KES ${r.monthly_total.toLocaleString()}</p>`+r.bills.map(b=>`<div class="card ${b.overdue?"low":""}"><b>${esc(b.name)}</b> KES ${b.amount.toLocaleString()} · ${esc(b.frequency)}<br><small>due ${b.next_due}${b.overdue?" (overdue)":b.days_until<=7?` (in ${b.days_until}d)`:""}${b.autopay?" · autopay":""}</small><div class="btns"><button class="pri" onclick="payBill(${b.id})">Paid</button><button onclick="delBill(${b.id})">Remove</button></div></div>`).join("")+`<h3>Add bill</h3><input id="bn" placeholder="Name (power, water, rent...)"><input id="ba" type="number" step="any" placeholder="Amount KES"><select id="bf"><option>monthly</option><option>weekly</option><option>yearly</option><option>once</option></select><label>Next due<input id="bd" type="date"></label><button class="pri" onclick="addBill()">Add</button><p id="bm" class="bad"></p>`}
+async function payBill(id){try{await api(`/bills/${id}/pay`,"POST",{});render()}catch(e){alert(e.message)}}
+async function delBill(id){if(confirm("Remove this bill?")){await api(`/bills/${id}`,"DELETE");render()}}
+async function addBill(){try{await api("/bills","POST",{name:$("#bn").value,amount:+$("#ba").value||0,frequency:$("#bf").value,next_due:$("#bd").value});render()}catch(e){$("#bm").textContent=e.message||"Fill in name and due date"}}
+
+views.appliances=async()=>{
+  const as=await api("/appliances");
+  const tel=p=>p?`<a href="tel:${esc(p.replace(/[^0-9+]/g,""))}">${esc(p)}</a>`:"";
+  let h=as.map(a=>`<div class="card"><b>${esc(a.name)}</b> <small>${esc(a.location)}</small><br><small>${a.warranty_until?"warranty to "+a.warranty_until+" · ":""}${a.service_due?"service due "+a.service_due:"no service schedule"}</small><br>${esc(a.contact_name)} ${tel(a.contact_phone)}${S.role==="owner"?`<div class="btns"><button onclick="serviced(${a.id})">Serviced today</button><button onclick="delApp(${a.id})">Remove</button></div>`:""}</div>`).join("")||"<p>No appliances yet.</p>";
+  if(S.role==="owner")h+=`<h3>Add appliance</h3><input id="pn" placeholder="Name (fridge, washing machine...)"><input id="pl" placeholder="Location"><label>Warranty until<input id="pw" type="date"></label><input id="pi" type="number" placeholder="Service every N days"><label>Last serviced<input id="ps" type="date"></label><input id="pc" placeholder="Who to call (name)"><input id="pp" placeholder="Phone"><button class="pri" onclick="addApp()">Add</button><p id="pm" class="bad"></p>`;
+  $("#v").innerHTML=h}
+async function addApp(){try{await api("/appliances","POST",{name:$("#pn").value,location:$("#pl").value,warranty_until:$("#pw").value||null,service_interval_days:+$("#pi").value||null,last_service:$("#ps").value||null,contact_name:$("#pc").value,contact_phone:$("#pp").value});render()}catch(e){$("#pm").textContent=e.message}}
+async function serviced(id){await api(`/appliances/${id}/serviced`,"POST");render()}
+async function delApp(id){if(confirm("Remove this appliance?")){await api(`/appliances/${id}`,"DELETE");render()}}
+
+views.settings=async()=>{
+  const b=await api("/budget");
+  $("#v").innerHTML=`<p>This week: KES ${b.spent_7d.toLocaleString()}${b.weekly_budget!=null?` of ${b.weekly_budget.toLocaleString()} (left ${b.remaining.toLocaleString()})`:""}</p><p>Open order estimate: KES ${b.open_order_estimate.toLocaleString()}${b.unpriced_lines?` (+${b.unpriced_lines} without a price)`:""}</p>
+  <h3>Budget</h3><label>Weekly grocery budget KES<input id="sb" type="number" value="${b.weekly_budget??""}"></label><label>People in the house<input id="sh" type="number" value="${b.household_size??""}"></label><label>Free-delivery minimum KES<input id="sf" type="number" value="${b.free_delivery_min??600}"></label>
+  <h3>Delivery</h3><label>Shop to buy from (spoken to the boda)<input id="sp" value="${esc(b.pickup_location)}" placeholder="Naivas Kabete"></label><label>Delivery address<input id="sa" value="${esc(b.delivery_address)}" placeholder="Lower Kabete, gate B"></label><label>House contact phone<input id="sc" type="tel" value="${esc(b.house_phone)}" placeholder="07XX XXX XXX"></label><label>When I approve an order<select id="sd"><option value="self" ${b.default_fulfilment==="self"?"selected":""}>I shop myself</option><option value="boda" ${b.default_fulfilment==="boda"?"selected":""}>Call a boda</option></select></label>
+  <button class="pri" onclick="saveSettings()">Save</button><p id="sm"></p>`}
+async function saveSettings(){try{const g=id=>$(id).value===""?null:+$(id).value;
+  await api("/settings","PUT",{weekly_budget:g("#sb"),household_size:g("#sh"),free_delivery_min:g("#sf"),pickup_location:$("#sp").value,delivery_address:$("#sa").value,house_phone:$("#sc").value,default_fulfilment:$("#sd").value});
+  await views.settings();$("#sm").textContent="Saved ✓"}catch(e){$("#sm").className="bad";$("#sm").textContent=e.message}}
+
+views.bodas=async()=>{
+  const bs=await api("/bodas");
+  $("#v").innerHTML=`<p><small>When you approve an order with "send boda", these riders are called in this order. The first one to press 1 gets the list by SMS.</small></p>`+bs.map(b=>`<div class="row"><b>${esc(b.name)}</b><span>${esc(b.phone)}</span><button onclick="delBoda(${b.id})">Remove</button></div>`).join("")+`<h3>Add boda</h3><input id="bnm" placeholder="Name"><input id="bph" type="tel" placeholder="Phone 07XX XXX XXX"><button class="pri" onclick="addBoda()">Add</button><p id="bom" class="bad"></p>`}
+async function addBoda(){try{await api("/bodas","POST",{name:$("#bnm").value,phone:$("#bph").value});render()}catch(e){$("#bom").textContent=e.message}}
+async function delBoda(id){if(confirm("Remove this boda?")){await api(`/bodas/${id}`,"DELETE");render()}}
+async function approveOrder(id,mode){try{await api(`/drafts/${id}/approve`,"POST",{fulfilment:mode});render()}catch(e){alert(e.message)}}
+async function redispatch(id){try{await api(`/drafts/${id}/dispatch`,"POST");render()}catch(e){alert(e.message)}}
+async function shopSelf(id){try{await api(`/drafts/${id}/self`,"POST");render()}catch(e){alert(e.message)}}
+async function discardBatch(id){if(confirm("Throw this batch away? It is logged as waste.")){try{await api(`/batches/${id}/discard`,"POST");render()}catch(e){alert(e.message)}}}
+
+function vkey(s){const p="=".repeat((4-s.length%4)%4),r=atob((s+p).replace(/-/g,"+").replace(/_/g,"/"));return Uint8Array.from([...r].map(c=>c.charCodeAt(0)))}
+async function enablePush(){try{
+  if(!("serviceWorker" in navigator)||!("PushManager" in window))throw new Error("Notifications are not supported here. On iPhone, use Share > Add to Home Screen first.");
+  const k=await api("/push/key");const reg=await navigator.serviceWorker.register("/sw.js");await navigator.serviceWorker.ready;
+  if(await Notification.requestPermission()!=="granted")throw new Error("Permission was not granted.");
+  const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:vkey(k.key)});
+  await api("/push/subscribe","POST",sub.toJSON());alert("Notifications are on for this phone.")}catch(e){alert(e.message)}}
+if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
+
+views.history=async()=>{
+  const h=await api("/history");
+  $("#v").innerHTML=h.map(x=>`<div class="row"><b>${esc(x.item)}</b><span>${x.delta>0?"+":""}${x.delta} ${esc(x.unit)}</span><small>${new Date(x.ts+"Z").toLocaleString()} · ${esc(x.by)} · ${esc(x.reason)}${x.unit_price?" · KES "+x.unit_price:""}${x.photo_url?` · <a href="${esc(x.photo_url)}" target="_blank" rel="noopener">photo</a>`:""}</small></div>`).join("")||"<p>No activity yet.</p>"}
+
+render();
+</script></body></html>

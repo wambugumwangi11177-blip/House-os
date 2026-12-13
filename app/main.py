@@ -1,0 +1,389 @@
+import asyncio
+import os
+import hmac
+import time
+from contextlib import asynccontextmanager
+from datetime import date
+from threading import Lock
+from typing import Annotated, Optional
+
+from fastapi import APIRouter, Depends, FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, ConfigDict, FiniteFloat
+from sqlalchemy import select, text
+
+from app.auth import current_user, get_db, hash_pin, owner_only, ser
+from app.db import Base, SessionLocal, engine, now
+from app.models import Audit, Boda, Dispatch, Draft, Item, Photo, Recipe, User
+from app.seed import seed
+from app.routes_home import r as home_router
+from app.routes_ops import r as ops_router
+from execution import appliances, batches, bills, budget, chores, delivery, dispatch, expiry, inventory, notify, prep, reorder, settings, usage, validator
+from orchestration import ask as ask_flow
+
+
+@asynccontextmanager
+async def lifespan(_):
+    Base.metadata.create_all(engine)
+    with SessionLocal() as s:
+        seed(s)
+        s.commit()
+    if os.getenv("HOUSE_JOBS") != "1":
+        yield
+        return
+    from orchestration.scheduler import run
+    worker = asyncio.create_task(run())
+    try:
+        yield
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+
+
+app = FastAPI(title="House OS", lifespan=lifespan)
+api = APIRouter(prefix="/api")
+
+
+@api.get("/health")
+def health(db=Depends(get_db)):
+    db.execute(text("SELECT 1"))
+    return {"status": "ok"}
+
+
+# ---------- helpers ----------
+def item_out(s, i: Item) -> dict:
+    rate = usage.burn_rate(s, i.id)
+    cover = usage.days_of_cover(i.qty, rate)
+    return {"id": i.id, "name": i.name, "category": i.category, "unit": i.unit, "qty": i.qty,
+            "par_level": i.par_level, "reorder_qty": i.reorder_qty, "lead_time_days": i.lead_time_days,
+            "expiry_date": i.expiry_date.isoformat() if i.expiry_date else None, "location": i.location,
+            "batches": [{"qty": b.qty, "expiry_date": b.expiry_date.isoformat()} for b in batches.for_item(s, i.id)],
+            "burn_per_day": round(rate, 3), "days_left": None if cover is None else round(cover, 1),
+            "low": bool(i.par_level > 0 and i.qty <= i.par_level)}
+
+
+def draft_out(d: Draft, db=None) -> dict:
+    out = {"id": d.id, "kind": d.kind, "status": d.status, "source": d.source, "payload": d.payload,
+           "created_at": d.created_at.isoformat()}
+    if d.kind == "order":
+        disp = delivery.ADAPTER.dispatch(d.payload)
+        out["text"] = disp["text"]
+        if d.status == "approved":
+            out["links"] = disp["links"]
+        if db is not None:
+            est, unpriced = budget.estimate_lines(db, d.payload.get("lines", []))
+            fd = settings.get_float(db, "free_delivery_min", 600.0)
+            out["est_total"], out["unpriced"] = est, unpriced
+            out["free_delivery_gap"] = 0 if est >= fd else (round(fd - est, 2) if unpriced == 0 and est > 0 else None)
+            out["fulfilment"], out["fulfil_status"] = d.fulfilment, d.fulfil_status
+            rows = db.execute(select(Dispatch, Boda.name, Boda.phone).join(Boda, Boda.id == Dispatch.boda_id)
+                              .where(Dispatch.draft_id == d.id, Dispatch.attempt == d.attempt).order_by(Dispatch.id)).all()
+            out["dispatches"] = [{"boda": n, "status": x.status} for x, n, _ in rows]
+            acc = next(((n, ph) for x, n, ph in rows if x.status == "accepted"), None)
+            out["boda"] = {"name": acc[0], "phone": acc[1]} if acc else None
+    return out
+
+
+def _open_draft(db, id: int) -> Draft:
+    d = db.get(Draft, id, with_for_update=True)
+    if not d or d.status != "draft":
+        raise HTTPException(404, "no open draft with that id")
+    return d
+
+
+# ---------- auth ----------
+class Login(BaseModel):
+    name: str
+    pin: str
+
+
+_login_lock = Lock()
+_FAILS: dict[str, list[float]] = {}  # per-name lockout: 5 wrong PINs locks that name for 5 minutes (single instance)
+
+
+@api.post("/login")
+def login(b: Login, db=Depends(get_db)):
+    if len(b.name) > 50 or len(b.pin) > 64:
+        raise HTTPException(401, "wrong name or PIN")
+    u = db.scalar(select(User).where(User.name == b.name))
+    key = u.name if u else "<unknown>"
+    with _login_lock:
+        current = time.monotonic()
+        recent = [ts for ts in _FAILS.get(key, []) if current - ts < 300]
+        if len(recent) >= 5:
+            raise HTTPException(429, "too many attempts, try again in a few minutes")
+        if not u or not hmac.compare_digest(u.pin_hash, hash_pin(b.pin)):
+            _FAILS[key] = recent + [current]
+            raise HTTPException(401, "wrong name or PIN")
+        _FAILS.pop(key, None)
+    return {"token": ser.dumps(u.id), "role": u.role, "name": u.name}
+
+
+# ---------- items & movements ----------
+Quantity = Annotated[FiniteFloat, Field(ge=0, le=1_000_000_000)]
+Label = Annotated[str, Field(min_length=1, max_length=20)]
+
+
+class ItemIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=100)
+    category: Label = "food"
+    unit: Label = "pcs"
+    qty: Quantity = 0
+    par_level: Quantity = 0
+    reorder_qty: Quantity = 0
+    lead_time_days: int = Field(default=1, ge=0, le=3650)
+    expiry_date: Optional[date] = None
+    location: str = Field(default="", max_length=50)
+
+
+class ItemPatch(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    category: Optional[Label] = None
+    unit: Optional[Label] = None
+    par_level: Optional[Quantity] = None
+    reorder_qty: Optional[Quantity] = None
+    lead_time_days: Optional[int] = Field(default=None, ge=0, le=3650)
+    location: Optional[str] = Field(default=None, max_length=50)
+
+
+@api.get("/items")
+def items(db=Depends(get_db), u=Depends(current_user)):
+    return [item_out(db, i) for i in db.scalars(select(Item).order_by(Item.name))]
+
+
+@api.post("/items")
+def add_item(b: ItemIn, db=Depends(get_db), u=Depends(owner_only)):
+    if db.scalar(select(Item).where(Item.name == b.name.strip())):
+        raise HTTPException(409, "item already exists")
+    i = Item(**(b.model_dump() | {"name": b.name.strip(), "expiry_date": None}))
+    db.add(i)
+    db.flush()
+    if b.expiry_date and b.qty > 0:
+        batches.add(db, i, b.qty, b.expiry_date)
+        batches.sync(db, i)
+    db.commit()
+    return item_out(db, i)
+
+
+@api.patch("/items/{id}")
+def patch_item(id: int, b: ItemPatch, db=Depends(get_db), u=Depends(owner_only)):
+    i = db.get(Item, id)
+    if not i:
+        raise HTTPException(404, "item not found")
+    for k, v in b.model_dump(exclude_unset=True, exclude_none=True).items():
+        setattr(i, k, v)
+    db.commit()
+    return item_out(db, i)
+
+
+class MoveIn(BaseModel):
+    item_id: int
+    qty: FiniteFloat = Field(ge=-1e9, le=1e9)
+    reason: str
+    expiry_date: Optional[date] = None
+    unit_price: Optional[Quantity] = None
+    photo_id: Optional[int] = None
+
+
+@api.post("/movements")
+def move(b: MoveIn, db=Depends(get_db), u=Depends(current_user)):
+    if b.photo_id and not db.get(Photo, b.photo_id):
+        raise HTTPException(422, "photo not found")
+    try:
+        i = inventory.apply_movement(db, b.item_id, b.qty, b.reason, u.id, b.unit_price, b.photo_id, b.expiry_date)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    db.commit()
+    return item_out(db, i)
+
+
+@api.get("/dashboard")
+def dashboard(db=Depends(get_db), u=Depends(current_user)):
+    out = {"low": [item_out(db, i) for i in db.scalars(select(Item)) if i.par_level > 0 and i.qty <= i.par_level],
+           "expiring": expiry.expiring_batches(db),
+           "can_cook": [r.name for r in prep.can_cook(db)],
+           "appliance_alerts": appliances.alerts(db)}
+    today = chores.today_list(db)
+    out["chores"] = {"due": len(today), "done": sum(1 for c in today if c["done"])}
+    if u.role == "owner":
+        out["bills_due"] = [{"name": b.name, "amount": b.amount, "next_due": b.next_due.isoformat(),
+                             "overdue": b.next_due < date.today()} for b in bills.due_soon(db)]
+        out["budget"] = budget.status(db)
+    return out
+
+
+# ---------- drafts (orders & recipes) ----------
+@api.get("/drafts")
+def drafts(db=Depends(get_db), u=Depends(current_user)):
+    rows = db.scalars(select(Draft).where(Draft.status.in_(["draft", "approved"])).order_by(Draft.id.desc())).all()
+    if u.role != "owner":  # helper only needs approved orders to receive
+        rows = [d for d in rows if d.kind == "order" and d.status == "approved"]
+    return [draft_out(d, db) for d in rows]
+
+
+@api.post("/drafts/refresh")
+def refresh(db=Depends(get_db), u=Depends(owner_only)):
+    d = reorder.upsert_order_draft(db)
+    db.commit()
+    return draft_out(d, db) if d else None
+
+
+class OrderLine(BaseModel):
+    item_id: int
+    qty: FiniteFloat = Field(ge=0.0001, le=1e9)
+
+
+class DraftEdit(BaseModel):
+    lines: list[OrderLine] = Field(min_length=1)  # [{"item_id": 1, "qty": 3}] - omitted lines are removed
+
+
+@api.patch("/drafts/{id}")
+def edit_draft(id: int, b: DraftEdit, db=Depends(get_db), u=Depends(owner_only)):
+    d = _open_draft(db, id)
+    if d.kind != "order":
+        raise HTTPException(422, "only order drafts are editable")
+    want = {line.item_id: line.qty for line in b.lines}
+    if len(want) != len(b.lines) or set(want) - {line["item_id"] for line in d.payload["lines"]}:
+        raise HTTPException(422, "each item must appear once and belong to this order")
+    d.payload = {"lines": [{**l, "qty": want[l["item_id"]]} for l in d.payload["lines"] if l["item_id"] in want]}
+    db.commit()
+    return draft_out(d, db)
+
+
+class ApproveIn(BaseModel):
+    fulfilment: Optional[str] = None  # "self" | "boda"; order drafts only
+
+
+@api.post("/drafts/{id}/approve")
+def approve(id: int, b: ApproveIn = ApproveIn(), db=Depends(get_db), u=Depends(owner_only)):
+    d = _open_draft(db, id)
+    mode = None
+    if d.kind == "order":
+        mode = b.fulfilment or settings.get(db, "default_fulfilment", "self")
+        if mode not in ("self", "boda"):
+            raise HTTPException(422, "fulfilment must be self or boda")
+        if mode == "boda":
+            problem = dispatch.ready(db)
+            if problem:
+                raise HTTPException(422, problem)
+    if d.kind == "recipe":
+        p = d.payload
+        if db.scalar(select(Recipe).where(Recipe.name == p["name"])):
+            raise HTTPException(409, "a recipe with that name exists")
+        db.add(Recipe(name=p["name"], servings=p["servings"], ingredients=p["ingredients"]))
+    d.status, d.decided_by, d.decided_at = "approved", u.id, now()
+    db.add(Audit(actor=u.name, action="approve", detail={"draft": d.id, "kind": d.kind, "fulfilment": mode}))
+    if d.kind == "order":
+        d.fulfilment = mode
+        if mode == "boda":
+            dispatch.start(db, d)
+        else:
+            d.fulfil_status = "self"
+        notify.notify(db, ("helper",), "Order approved",
+                      "A boda is being called." if mode == "boda" else "Owner is shopping, or collecting it, themselves.")
+    db.commit()
+    return draft_out(d, db)
+
+
+@api.post("/drafts/{id}/reject")
+def reject(id: int, db=Depends(get_db), u=Depends(owner_only)):
+    d = _open_draft(db, id)
+    d.status, d.decided_by, d.decided_at = "rejected", u.id, now()
+    db.commit()
+    return draft_out(d, db)
+
+
+class Receive(BaseModel):
+    received: dict[str, Quantity] = {}  # optional per-item override {"item_id": qty}
+    prices: dict[str, Quantity] = {}  # optional {"item_id": unit price in KES}
+    expiries: dict[str, date] = {}  # optional {"item_id": expiry date} -> creates an expiry batch
+
+
+@api.post("/drafts/{id}/receive")
+def receive(id: int, b: Receive = Receive(), db=Depends(get_db), u=Depends(current_user)):
+    d = db.get(Draft, id, with_for_update=True)
+    if not d or d.kind != "order" or d.status != "approved":
+        raise HTTPException(404, "no approved order with that id")
+    ordered = {str(line["item_id"]): line["qty"] for line in d.payload["lines"]}
+    if (set(b.received) | set(b.prices) | set(b.expiries)) - ordered.keys():
+        raise HTTPException(422, "unknown order item")
+    if any(q > ordered[k] for k, q in b.received.items()):
+        raise HTTPException(422, "received quantity exceeds approval")
+    if not any(b.received.get(k, q) for k, q in ordered.items()):
+        raise HTTPException(422, "no items received")
+    try:
+        for l in sorted(d.payload["lines"], key=lambda line: line["item_id"]):
+            q = b.received.get(str(l["item_id"]), l["qty"])
+            if q > 0:
+                inventory.apply_movement(db, l["item_id"], q, "restock", u.id, unit_price=b.prices.get(str(l["item_id"])),
+                                         expiry_date=b.expiries.get(str(l["item_id"])))
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(422, str(e))
+    d.status = "received"
+    notify.notify(db, ("owner",), "Order received", f"Order #{d.id} was received and stock is updated.")
+    db.commit()
+    return draft_out(d, db)
+
+
+# ---------- recipes & prep ----------
+class RecipeIn(BaseModel):
+    name: str
+    servings: int = 2
+    ingredients: list[dict]  # [{"item": "rice", "qty": 0.4}]
+
+
+@api.get("/recipes")
+def recipes(db=Depends(get_db), u=Depends(current_user)):
+    return [{"id": r.id, "name": r.name, "servings": r.servings, "ingredients": r.ingredients}
+            for r in db.scalars(select(Recipe).order_by(Recipe.name))]
+
+
+@api.get("/recipes/can-cook")
+def can_cook(db=Depends(get_db), u=Depends(current_user)):
+    return [{"id": r.id, "name": r.name} for r in prep.can_cook(db)]
+
+
+@api.post("/recipes")
+def add_recipe(b: RecipeIn, db=Depends(get_db), u=Depends(owner_only)):
+    try:
+        v = validator.validate(db, {"type": "add_recipe", **b.model_dump()})
+    except (validator.Rejected, ValueError) as e:
+        raise HTTPException(422, str(e))
+    if db.scalar(select(Recipe).where(Recipe.name == v["name"])):
+        raise HTTPException(409, "a recipe with that name exists")
+    r = Recipe(name=v["name"], servings=v["servings"], ingredients=v["ingredients"])
+    db.add(r)
+    db.commit()
+    return {"id": r.id, "name": r.name}
+
+
+class PrepIn(BaseModel):
+    picks: list[dict]  # [{"recipe_id": 1, "servings": 4}]
+
+
+@api.post("/prep")
+def prep_plan(b: PrepIn, db=Depends(get_db), u=Depends(current_user)):
+    try:
+        return prep.plan(db, b.picks)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+# ---------- ask dashboard ----------
+class AskIn(BaseModel):
+    question: str
+
+
+@api.post("/ask")
+def ask(b: AskIn, db=Depends(get_db), u=Depends(owner_only)):
+    out = ask_flow.handle(db, b.question[:500])
+    db.commit()
+    return out
+
+
+app.include_router(api)
+app.include_router(home_router)
+app.include_router(ops_router)
+app.mount("/", StaticFiles(directory="frontend", html=True), name="web")

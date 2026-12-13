@@ -1,0 +1,6 @@
+{
+  "deploy": {
+    "healthcheckPath": "/api/health",
+    "healthcheckTimeout": 120
+  }
+}

@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+sqlalchemy>=2.0
+psycopg[binary]
+itsdangerous
+anthropic
+httpx
+pytest
+twilio
+pywebpush
+cryptography
+boto3
