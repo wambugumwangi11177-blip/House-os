@@ -193,3 +193,31 @@ class PushSub(Base):
     p256dh: Mapped[str] = mapped_column(String(200))
     auth: Mapped[str] = mapped_column(String(100))
     ts: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class Entry(Base):
+    """A typed household record. Each module defines its fields and transitions."""
+    __tablename__ = "house_entries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(30), index=True)
+    title: Mapped[str] = mapped_column(String(120))
+    actor_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    assignee: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"))
+    due: Mapped[Optional[date]] = mapped_column(Date)
+    state: Mapped[str] = mapped_column(String(20))
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    created: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class VaultFile(Base):
+    __tablename__ = "vault_files"
+    entry_id: Mapped[int] = mapped_column(ForeignKey("house_entries.id"), primary_key=True)
+    mime: Mapped[str] = mapped_column(String(40))
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class Operation(Base):
+    __tablename__ = "confirmed_operations"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created: Mapped[datetime] = mapped_column(DateTime, default=now)

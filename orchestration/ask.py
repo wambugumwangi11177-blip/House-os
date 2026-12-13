@@ -1,7 +1,17 @@
 from datetime import date
 from sqlalchemy import select
 from app.models import Item, Recipe
-from execution import appliances, bills, budget, chores, expiry, meals, prep, usage, validator
+from execution import (
+    appliances,
+    bills,
+    budget,
+    chores,
+    expiry,
+    meals,
+    prep,
+    usage,
+    validator,
+)
 from orchestration import directives, llm
 
 
@@ -10,37 +20,118 @@ def snapshot(s) -> dict:
     for i in s.scalars(select(Item).order_by(Item.name).limit(300)):
         r = usage.burn_rate(s, i.id)
         c = usage.days_of_cover(i.qty, r)
-        items.append({"name": i.name, "category": i.category, "qty": i.qty, "unit": i.unit, "par": i.par_level,
-                      "burn_per_day": round(r, 3), "days_left": None if c is None else round(c, 1),
-                      "expires": i.expiry_date.isoformat() if i.expiry_date else None})
-    return {"today": date.today().isoformat(), "items": items,
-            "expiring_3d": [i.name for i in expiry.expiring(s)],
-            "can_cook_now": [r.name for r in prep.can_cook(s)],
-            "recipes": [r.name for r in s.scalars(select(Recipe))],
-            "bills_due_7d": [{"name": b.name, "amount": b.amount, "due": b.next_due.isoformat()} for b in bills.due_soon(s)],
-            "appliance_alerts": appliances.alerts(s),
-            "chores_today": {"due": len(chores.today_list(s)), "done": sum(1 for c in chores.today_list(s) if c["done"])},
-            "chore_completion_7d_pct": chores.report(s)["rate"],
-            "meal_plan_7d": [{"date": m.on_date.isoformat(), "recipe_id": m.recipe_id} for m in meals.saved(s, date.today())],
-            "budget": budget.status(s)}
+        items.append(
+            {
+                "name": i.name,
+                "category": i.category,
+                "qty": i.qty,
+                "unit": i.unit,
+                "par": i.par_level,
+                "burn_per_day": round(r, 3),
+                "days_left": None if c is None else round(c, 1),
+                "expires": i.expiry_date.isoformat() if i.expiry_date else None,
+            }
+        )
+    return {
+        "today": date.today().isoformat(),
+        "items": items,
+        "expiring_3d": [i.name for i in expiry.expiring(s)],
+        "can_cook_now": [r.name for r in prep.can_cook(s)],
+        "recipes": [r.name for r in s.scalars(select(Recipe))],
+        "bills_due_7d": [
+            {"name": b.name, "amount": b.amount, "due": b.next_due.isoformat()}
+            for b in bills.due_soon(s)
+        ],
+        "appliance_alerts": appliances.alerts(s),
+        "chores_today": {
+            "due": len(chores.today_list(s)),
+            "done": sum(1 for c in chores.today_list(s) if c["done"]),
+        },
+        "chore_completion_7d_pct": chores.report(s)["rate"],
+        "meal_plan_7d": [
+            {"date": m.on_date.isoformat(), "recipe_id": m.recipe_id}
+            for m in meals.saved(s, date.today())
+        ],
+        "budget": budget.status(s),
+    }
 
 
 def _fallback(snap: dict, note: str = "") -> str:
     low = [i["name"] for i in snap["items"] if i["par"] and i["qty"] <= i["par"]]
-    parts = [f"Low on: {', '.join(low)}." if low else "Nothing is below par.",
-             f"Expiring soon: {', '.join(snap['expiring_3d'])}." if snap["expiring_3d"] else "Nothing expiring in 3 days.",
-             f"You can cook now: {', '.join(snap['can_cook_now'])}." if snap["can_cook_now"] else "No saved recipe is fully in stock."]
+    parts = [
+        f"Low on: {', '.join(low)}." if low else "Nothing is below par.",
+        f"Expiring soon: {', '.join(snap['expiring_3d'])}."
+        if snap["expiring_3d"]
+        else "Nothing expiring in 3 days.",
+        f"You can cook now: {', '.join(snap['can_cook_now'])}."
+        if snap["can_cook_now"]
+        else "No saved recipe is fully in stock.",
+    ]
     return " ".join(parts) + note
 
 
 def handle(s, question: str) -> dict:
     snap = snapshot(s)
+    q = question.casefold()
+    if any(x in q for x in ("preference", "memory", "remember", "house rule")):
+        from app.models import Entry
+
+        rows = s.scalars(
+            select(Entry)
+            .where(Entry.kind == "memory", Entry.state == "active")
+            .order_by(Entry.id.desc())
+            .limit(20)
+        )
+        return dict(
+            answer="\n".join(e.title + " · " + e.data.get("note", "") for e in rows)
+            or "Add preferences in Household memory.",
+            staged=[],
+            rejected=[],
+            mode="rules",
+        )
     if s.info.get("home") or not llm.available():
-        return {"answer": _fallback(snap), "staged": [], "rejected": [], "mode": "rules"}
+        from execution.insights import analyze
+
+        report = analyze(s)
+        answer = None
+        if any(x in q for x in ("spend", "spent", "cost", "budget", "pesa")):
+            answer = f"Recorded over 30 days · KES {report['total']:,.2f}. Unpriced restocks excluded · {report['missing']}."
+        elif any(x in q for x in ("forecast", "last", "running out", "restock")):
+            answer = "\n".join(
+                f"{x['name']} · {x['cover']} days remaining"
+                for x in report["forecast"][:8]
+                if x["cover"] is not None
+            )
+        elif any(x in q for x in ("agenda", "calendar", "schedule")):
+            answer = (
+                "\n".join(
+                    day + " · " + title for day, title, _ in report["events"][:10]
+                )
+                or "No dates coming up in the household book."
+            )
+        if answer:
+            return dict(answer=answer, staged=[], rejected=[], mode="rules")
+        return {
+            "answer": _fallback(snap),
+            "staged": [],
+            "rejected": [],
+            "mode": "rules",
+        }
     try:
         out = llm.ask(directives.load("ask_dashboard"), question, snap)
     except Exception:
-        return {"answer": _fallback(snap, " (Assistant unavailable, showing rule-based summary.)"),
-                "staged": [], "rejected": [], "mode": "rules"}
+        return {
+            "answer": _fallback(
+                snap, " (Assistant unavailable, showing rule-based summary.)"
+            ),
+            "staged": [],
+            "rejected": [],
+            "mode": "rules",
+        }
     staged, rejected = validator.stage(s, out["proposals"])
-    return {"answer": out["answer"], "staged": staged, "rejected": rejected, "mode": "llm"}
+    return {
+        "answer": out["answer"],
+        "staged": staged,
+        "rejected": rejected,
+        "mode": "llm",
+    }

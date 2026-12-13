@@ -679,3 +679,97 @@ pre {
 .login #recovery {
   font: 13px monospace;
 }
+aside {
+  overflow-y: auto;
+}
+.workgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 10px;
+  margin-bottom: 22px;
+}
+.workgrid button {
+  width: 100%;
+  text-align: left;
+  justify-content: space-between;
+}
+.tag {
+  background: #e6f3e9;
+  color: #24543b;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 20px;
+  padding: 5px 10px;
+}
+.data {
+  padding: 10px 0;
+  gap: 12px;
+  border-bottom: 1px solid #e9ede7;
+  overflow-wrap: anywhere;
+}
+.data b {
+  text-align: right;
+}
+.tabs {
+  flex-wrap: wrap;
+  display: flex;
+  gap: 7px;
+  margin: 15px 0;
+}
+.tabs button {
+  flex: 0 1 auto;
+  font-size: 13px;
+  padding: 9px 13px;
+}
+.card,
+fieldset {
+  min-width: 0;
+  background: white;
+  border: 1px solid #dfe8df;
+  border-radius: 16px;
+  margin: 14px 0;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.card h3 {
+  margin: 9px 0;
+}
+summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: #20553c;
+}
+progress {
+  accent-color: #26764c;
+  width: 100%;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+[hidden] {
+  display: none !important;
+}
+.ribbon {
+  background: #f9f0d9;
+  padding: 14px 18px;
+  border-radius: 14px;
+  margin: 10px 0 16px;
+  color: #573b0a;
+}
+.ribbon .btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ribbon button {
+  font-size: 13px;
+  padding: 8px 12px;
+}
+.demoLink {
+  display: block;
+  text-align: center;
+  font-weight: 600;
+  padding: 14px;
+  color: #226749;
+}

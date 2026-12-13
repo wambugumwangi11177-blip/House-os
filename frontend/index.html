@@ -44,6 +44,10 @@
           body: b ? JSON.stringify(b) : undefined,
         });
         if (requestId !== renderId) throw Error("Page changed");
+        if (r.status === 401 && S.demo) {
+          location.reload();
+          throw Error("Demo ended");
+        }
         if (r.status === 401 && p !== "/login" && p !== "/households/recover") {
           logout();
           throw new Error("Signed out");
@@ -121,20 +125,22 @@
       const colors = ["green", "gold", "rose", "blue", "violet"];
       const owner = () => S.role === "owner";
       const allowed = () =>
-        Object.keys(pages).filter(
-          (k) =>
-            owner() ||
-            [
-              "home",
-              "stock",
-              "log",
-              "orders",
-              "meals",
-              "recipes",
-              "chores",
-              "appliances",
-              "alerts",
-            ].includes(k),
+        Object.keys(pages).filter((k) =>
+          owner()
+            ? (k !== "admin" || !S.code) &&
+              (!S.demo || !["access", "settings", "bodas"].includes(k))
+            : ["home", "work", "inbox"].includes(k) ||
+              (canStock() &&
+                [
+                  "stock",
+                  "log",
+                  "orders",
+                  "meals",
+                  "recipes",
+                  "chores",
+                  "appliances",
+                  "alerts",
+                ].includes(k)),
         );
       const money = (n) =>
         "KES " +
@@ -142,7 +148,7 @@
       const count = (n, s) => n + " " + s + (n === 1 ? "" : "s");
       const badge = (k) => '<i class="ico">' + icon(pages[k][1]) + "</i>";
       const btn = (k, content, cls = "") =>
-        `<button class="${cls}" onclick="go('${k}')">${content}</button>`;
+        `<button class="${cls}" onclick="${k === "work" ? "section=&quot;directory&quot;;" : ""}go('${k}')">${content}</button>`;
       let invitation =
         new URLSearchParams(location.hash.slice(1)).get("invite") || "";
       let tokenParam = new URLSearchParams(location.hash.slice(1)).get("setup");
@@ -150,6 +156,11 @@
       if (tokenParam || invitation)
         history.replaceState(null, "", location.pathname);
       function logout() {
+        if (S.demo) {
+          location.href = "/";
+          return;
+        }
+        pendingRecords.clear();
         localStorage.removeItem("t");
         localStorage.removeItem("r");
         S.token = null;
@@ -248,18 +259,19 @@
  <h1>${setup ? "Set your owner PIN" : "Welcome home"}</h1>
  <p class="muted">${setup ? "Use the private setup code for this household." : "Sign in to manage your household."}</p>
  <form onsubmit="event.preventDefault();login(${setup})">
- ${setup ? `<label>One-time setup code<input id="code" required autocomplete="off" value="${esc(setupCode)}"></label>` : `${homeField()}<label>Sign in as<select id="n" onchange="roleHint()"><option>Owner</option><option>Helper</option></select></label>`}
+ ${setup ? `<label>One-time setup code<input id="code" required autocomplete="off" value="${esc(setupCode)}"></label>` : `${homeField()}<label>Sign in as<select id="n" onchange="roleHint()"><option>Owner</option><option>Helper</option><option>Team</option></select></label><label id="teamName" hidden>Sign-in name<input id="memberName" autocomplete="username"></label>`}
  ${pinField("p", setup ? "Choose a PIN" : "PIN", setup ? "new-password" : "current-password")}${setup ? pinField("again", "Confirm PIN") : ""}
  <p class="bad" role="alert" id="err"></p><button class="pri">${setup ? "Set PIN & open dashboard" : "Sign in"} ${icon("arrow-right")}</button></form>
- <button id="hint" class="link" onclick="signIn(${!setup})">${setup ? "Back to sign in" : "First time here? Set your owner PIN"}</button>
+ <a class="demoLink" href="/?demo=1">Try a sample home · No PIN</a><button id="hint" class="link" onclick="signIn(${!setup})">${setup ? "Back to sign in" : "First time here? Set your owner PIN"}</button>
  ${setup ? "" : '<div id="ownerLinks"><button class="link" onclick="householdForm(&quot;register&quot;)">Create a home with an invitation</button><button class="link" onclick="householdForm(&quot;recover&quot;)">Forgot owner PIN?</button></div>'}
  <p class="muted" id="helperHint" hidden>Ask the household owner for your helper PIN. They can set it under Access.</p></section></div></div>`;
       }
       function roleHint() {
-        const h = $("#n").value === "Helper";
+        const h = $("#n").value !== "Owner";
+        $("#teamName").hidden = $("#n").value !== "Team";
         $("#hint").hidden = h;
         $("#ownerLinks").hidden = h;
-        $("#helperHint").hidden = !h;
+        $("#helperHint").hidden = $("#n").value !== "Helper";
       }
       function remember(r) {
         S.token = r.token;
@@ -284,7 +296,10 @@
             setup
               ? { code: $("#code").value.trim(), pin }
               : {
-                  name: $("#n").value,
+                  name:
+                    $("#n").value === "Team"
+                      ? $("#memberName").value.trim()
+                      : $("#n").value,
                   pin,
                   household: $("#houseCode").value.trim(),
                 },
@@ -326,7 +341,7 @@
         if (!S.token) return signIn(Boolean(setupCode));
         if (!allowed().includes(S.tab) && S.tab !== "all") S.tab = "home";
         const tab = S.tab,
-          role = owner() ? "Owner" : "Helper",
+          role = esc(S.role[0].toUpperCase() + S.role.slice(1)),
           home = tab === "home",
           all = tab === "all";
         const nav = allowed()
@@ -350,13 +365,14 @@
         });
         $("#app").innerHTML =
           `<aside>${brand}${nav}</aside><main><div class="wrap"><header>${brand}<span class="muted flex">${icon("calendar-days")}${date}</span>
- <div class="tools">${owner() ? btn("ask", icon("sparkles") + "Ask House OS", "ask") : ""}<button aria-label="Notifications" onclick="go('alerts')">${icon("bell")}</button>
- <button class="plain" aria-label="${role} account" onclick="go('${owner() ? "access" : "all"}')"><span class="avatar">${role[0]}</span><span class="role">${role}</span></button>
- <button title="Sign out" aria-label="Sign out" class="plain" onclick="logout()">${icon("log-out")}</button></div></header>
+ <div class="tools">${owner() ? btn("ask", icon("sparkles") + "Ask House OS", "ask") : ""}<button aria-label="Notifications" onclick="go('inbox')">${icon("bell")}</button>
+ <button class="plain" aria-label="${role} account" onclick="go('${owner() && !S.demo ? "access" : "all"}')"><span class="avatar">${role[0]}</span><span class="role">${role}</span></button>
+ <button title="Sign out" aria-label="Sign out" class="plain" onclick="logout()">${icon("log-out")}</button></div></header>${demoRibbon()}<div id="pending"></div>
  ${home || all ? "" : btn("home", icon("arrow-left") + "Home", "link")}
  <div class="${home || all ? "" : "sheet"}">${home || all ? "" : "<h1>" + pages[tab][0] + "</h1>"}<div id="v" aria-live="polite">${all ? directory() : '<p class="muted">Loading…</p>'}</div></div>
- ${home ? directory() : ""}</div></main>
- <nav class="dock">${["home", "stock", "log", "orders", "all"].map((k, i) => btn(k, icon(k === "all" ? "menu" : pages[k][1]) + ["Home", "Stock", "Log", "Orders", "All"][i], tab === k ? "on" : "")).join("")}</nav>`;
+ ${home ? directory() : ""}${!S.demo && owner() ? '<a class="demoLink" href="/?demo=1">Explore a sample home</a>' : ""}</div></main>
+ <nav class="dock">${(canStock() ? ["home", "stock", "log", "orders", "all"] : ["home", "work", "inbox", "all"]).map((k, i) => btn(k, icon(k === "all" ? "menu" : pages[k][1]) + (canStock() ? ["Home", "Stock", "Log", "Orders", "All"][i] : ["Home", "Book", "Inbox", "All"][i]), tab === k ? "on" : "")).join("")}</nav>`;
+        renderPending();
         if (all) return;
         views[tab]().catch((e) => {
           if (renderId === id && $("#v"))
@@ -479,11 +495,11 @@
       views.alerts = async () => {
         const { list } = await snapshot();
         $("#v").innerHTML =
-          `<button class="pri" onclick="enablePush()">${icon("bell")} Enable device reminders</button><h3>Needs attention</h3>${list.join("") || "<p>You’re all caught up.</p>"}`;
+          `<button ${S.demo ? "hidden" : ""} class="pri" onclick="enablePush()">${icon("bell")} Enable device reminders</button><h3>Needs attention</h3>${list.join("") || "<p>You’re all caught up.</p>"}`;
       };
       function budgetPanel(b) {
         const limit = b.weekly_budget;
-        return `<div class="between"><h2>Weekly budget</h2>${btn("settings", limit == null ? "Set budget" : "Edit", "link")}</div><div class="balance">${money(b.spent_7d)}</div><small>Spent in the last 7 days${limit != null ? " of " + money(limit) : ""}</small>
+        return `<div class="between"><h2>Weekly budget</h2>${S.demo ? "" : btn("settings", limit == null ? "Set budget" : "Edit", "link")}</div><div class="balance">${money(b.spent_7d)}</div><small>Spent in the last 7 days${limit != null ? " of " + money(limit) : ""}</small>
  ${limit > 0 ? `<progress aria-label="Weekly spending" max="${limit}" value="${Math.min(b.spent_7d, limit)}"></progress><small class="${b.remaining < 0 ? "bad" : ""}">${money(Math.abs(b.remaining))} ${b.remaining < 0 ? "over budget" : "remaining"}</small>` : '<p class="muted">Set a limit to track remaining funds.</p>'}
  ${task("orders", "Draft estimate", money(b.open_order_estimate) + (b.unpriced_lines ? " + " + b.unpriced_lines + " unpriced" : ""), "gold")}`;
       }
@@ -500,6 +516,7 @@
           task("history", "Purchase history", "View recent transactions");
       };
       views.home = async () => {
+        if (!canStock()) return views.inbox();
         const [{ d, orders, chores, list }, items, meals] = await Promise.all([
           snapshot(),
           api("/items"),
@@ -539,9 +556,12 @@
             )
           : "";
         $("#v").innerHTML =
-          `<div class="hero"><span class="cap">${esc(S.label)} · ${owner() ? "Owner" : "Helper"}</span><h1>${greeting}</h1><p>${first ? "Let’s set up your household." : list.length ? count(list.length, "update") + " for you today." : "You’re all caught up."}</p>
+          `<div class="hero"><span class="cap">${esc(S.label)} · ${esc(S.role)}</span><h1>${greeting}</h1><p>${first ? "Let’s set up your household." : list.length ? count(list.length, "update") + " for you today." : "You’re all caught up."}</p>
  ${btn(first ? "stock" : list.length ? "alerts" : "log", first ? "Add first item" : list.length ? "View updates" : "Log stock", "pri")}</div>
- <div class="metrics">
+ <div class="btns tabs">${Object.keys(quickPages)
+   .filter((k) => allowed().includes(k))
+   .map((k) => btn(k, pages[k][0]))
+   .join("")}</div><div class="metrics">
  ${metric("stock", "In stock", items.filter((i) => i.qty > 0).length, d.low.length + " running low", "")}
  ${metric("orders", "Orders", orders.filter((o) => o.kind === "order").length, owner() ? count(pending, "draft") + " to review" : "Awaiting receipt", "gold")}
  ${metric("chores", "Chores", d.chores.due ? d.chores.done + " / " + d.chores.due : "0", d.chores.due ? "Completed today" : "None due today", "blue")}
@@ -637,7 +657,7 @@
       views.log = async () => {
         const items = await api("/items");
         $("#v").innerHTML =
-          `<select id="li">${items.map((i) => `<option value="${i.id}">${esc(i.name)} (${i.qty} ${esc(i.unit)})</option>`).join("")}</select><input id="lq" type="number" step="any" placeholder="Quantity"><input id="lp" type="number" step="any" placeholder="Price per unit KES (restock, optional)"><label>Expiry date (restock)<input id="le" type="date"></label><label>Shelf photo (optional)<input id="lf" type="file" accept="image/*" capture="environment"></label><div class="btns"><button onclick="mv('use')">Used</button><button onclick="mv('restock')">Restocked</button><button onclick="mv('waste')">Wasted</button></div><p id="msg"></p>`;
+          `${commandPanel()}<select id="li">${items.map((i) => `<option value="${i.id}">${esc(i.name)} (${i.qty} ${esc(i.unit)})</option>`).join("")}</select><input id="lq" type="number" step="any" placeholder="Quantity"><input id="lp" type="number" step="any" placeholder="Price per unit KES (restock, optional)"><label>Expiry date (restock)<input id="le" type="date"></label><label ${S.demo ? "hidden" : ""}>Shelf photo (optional)<input id="lf" type="file" accept="image/*" capture="environment"></label><div class="btns"><button onclick="mv('use')">Used</button><button onclick="mv('restock')">Restocked</button><button onclick="mv('waste')">Wasted</button></div><p id="msg"></p>`;
       };
       async function mv(reason) {
         const m = $("#msg");
@@ -704,7 +724,7 @@
               (fs === "unassigned" || fs === "self")
                 ? `<div class="btns"><button onclick="redispatch(${d.id})">Call a boda</button>${fs === "unassigned" ? `<button onclick="shopSelf(${d.id})">I'll shop</button>` : ""}</div>`
                 : "") +
-              `<div class="btns"><a class="btn" href="${esc(L.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>${L.store ? `<a class="btn" href="${esc(L.store)}" target="_blank" rel="noopener">Open store</a>` : ""}<button onclick="copyList(${d.id})">Copy</button></div><h3>On arrival</h3>` +
+              `<div class="btns"><a ${S.demo ? "hidden" : ""} class="btn" href="${esc(L.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>${L.store && !S.demo ? `<a class="btn" href="${esc(L.store)}" target="_blank" rel="noopener">Open store</a>` : ""}<button onclick="copyList(${d.id})">Copy</button></div><h3>On arrival</h3>` +
               d.payload.lines
                 .map(
                   (l) =>
@@ -816,7 +836,7 @@
         try {
           const r = await api("/ask", "POST", { question: $("#q").value });
           $("#ans").innerHTML =
-            `<p>${esc(r.answer).replace(/\n/g, "<br>")}</p>` +
+            `<small>${r.mode === "rules" ? "Household rules" : "AI suggestion"}</small><p>${esc(r.answer).replace(/\n/g, "<br>")}</p>` +
             (r.staged.length
               ? `<p><small>${r.staged.length} suggestion(s) added to Orders for your approval.</small></p>`
               : "") +
@@ -1168,7 +1188,10 @@
           alert(e.message);
         }
       }
-      if ("serviceWorker" in navigator)
+      if (
+        "serviceWorker" in navigator &&
+        !new URLSearchParams(location.search).has("demo")
+      )
         navigator.serviceWorker.register("/sw.js").catch(() => {});
 
       views.history = async () => {
@@ -1181,8 +1204,11 @@
             )
             .join("") || "<p>No activity yet.</p>";
       };
-
-      if (invitation) householdForm("register");
+    </script>
+    <script src="/operations.js"></script>
+    <script>
+      if (new URLSearchParams(location.search).has("demo")) startDemo();
+      else if (invitation) householdForm("register");
       else if (setupCode) signIn(true);
       else render();
     </script>

@@ -1,8 +1,10 @@
 # House OS
 
-A household manager. It tracks what is in the house, learns how fast things are used, drafts shopping lists, and can phone a boda (motorbike rider) to fetch them. Two roles: **Owner** (approves spending, sets rules) and **Helper** (logs what happens in the house).
+A household manager. It tracks what is in the house, learns how fast things are used, drafts shopping lists, and can phone a boda (motorbike rider) to fetch them. Owners approve spending and set rules. Helpers and nine named team roles can record household activity within their permissions.
 
-Docs: this file (how it works and how to run it) · `docs/USER_GUIDE.md` (how the owner and helper use each screen) · `docs/API.md` (every endpoint, generated from the code) · `directives/` (the rules, in plain language).
+[Operations, feature coverage and limitations](docs/RELEASE.md) · [Try a sample home](https://house-web-production-c88c2197.up.railway.app/?demo=1)
+
+Docs: this file (how it works and how to run it) · `docs/USER_GUIDE.md` (how the owner and helper use each screen) · `docs/API.md` (original API guide) · `directives/` (the rules, in plain language).
 
 ## What it does
 | Area | What you get |

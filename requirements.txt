@@ -10,3 +10,4 @@ twilio
 pywebpush
 cryptography
 boto3
+Pillow

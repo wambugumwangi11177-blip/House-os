@@ -60,6 +60,9 @@ def bind_for(code):
 
 
 def open_home(code):
+    if code.startswith("demo-"):
+        from app.demo import open_demo
+        return open_demo(code)
     if code == "":
         return SessionLocal()
     with engine.connect() as conn:

@@ -12,6 +12,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict, FiniteFloat
 from sqlalchemy import select, text
 
+from app.routes_tools import r as tools_router, check_order
+from app.routes_work import r as work_router
 from app import households
 from app.models import Setting
 from app.auth import original_db, current_user, get_db, hash_pin, owner_only, session_for
@@ -123,7 +125,7 @@ def login(b: Login):
     code = b.household.strip().upper()
     with households.open_home(code) as db:
         u = db.scalar(select(User).where(User.name == b.name)) if len(b.name) <= 50 else None
-        check_attempt(code, u.name if u else "<unknown>", u and hmac.compare_digest(u.pin_hash, hash_pin(b.pin, code)))
+        check_attempt(code, u.name if u else "<unknown>", u and u.role!="disabled" and hmac.compare_digest(u.pin_hash, hash_pin(b.pin, code)))
         return session_for(u)
 
 
@@ -162,7 +164,7 @@ def recover(body: Recovery):
         if not row or not hmac.compare_digest(row.value, households.digest(body.code)):
             raise HTTPException(403, "Invalid recovery key")
         pin = hash_pin(body.pin, code)
-        if any(row.pin_hash == pin for row in users.values()):
+        if db.scalar(select(User).where(User.pin_hash==pin)):
             raise HTTPException(422, "Choose a different PIN")
         users["owner"].pin_hash = pin
         replacement = secrets.token_urlsafe(24)
@@ -186,7 +188,7 @@ def activate(body: Activation, db=Depends(original_db)):
     owner = db.scalar(select(User).where(User.role == "owner").with_for_update())
     if not owner or settings.get(db, "owner_setup_used") == digest:
         raise HTTPException(409, "This code has already been used. Sign in with your PIN.")
-    if db.scalar(select(User).where(User.role == "helper", User.pin_hash == hash_pin(body.pin))):
+    if db.scalar(select(User).where(User.pin_hash == hash_pin(body.pin))):
         raise HTTPException(422, "Choose a different PIN")
     owner.pin_hash = hash_pin(body.pin)
     settings.put(db, "owner_setup_used", digest)
@@ -224,7 +226,7 @@ def change_pin(body: PinChange, db=Depends(get_db), u=Depends(owner_only)):
     users = locked_users(db)
     check_attempt(code, "Owner", hmac.compare_digest(users["owner"].pin_hash, hash_pin(body.current, code)))
     new_hash = hash_pin(body.pin, code)
-    if any(row.pin_hash == new_hash for row in users.values()):
+    if db.scalar(select(User).where(User.pin_hash==new_hash)):
         raise HTTPException(422, "Choose a different PIN")
     target = users[body.role]
     target.pin_hash = new_hash
@@ -377,6 +379,7 @@ def approve(id: int, b: ApproveIn = ApproveIn(), db=Depends(get_db), u=Depends(o
     d = _open_draft(db, id)
     mode = None
     if d.kind == "order":
+        check_order(db,d)
         mode = b.fulfilment or settings.get(db, "default_fulfilment", "self")
         if mode not in ("self", "boda"):
             raise HTTPException(422, "fulfilment must be self or boda")
@@ -438,6 +441,7 @@ def receive(id: int, b: Receive = Receive(), db=Depends(get_db), u=Depends(curre
     except ValueError as e:
         db.rollback()
         raise HTTPException(422, str(e))
+    db.add(Audit(actor=u.name,action="received",detail={"title":f"Order #{id}"}))
     d.status = "received"
     notify.notify(db, ("owner",), "Order received", f"Order #{d.id} was received and stock is updated.")
     db.commit()
@@ -500,7 +504,14 @@ def ask(b: AskIn, db=Depends(get_db), u=Depends(owner_only)):
     return out
 
 
+@api.post("/demo")
+def sample_home():
+    from app.demo import start
+    return start()
+
 app.include_router(api)
+app.include_router(work_router)
+app.include_router(tools_router)
 app.include_router(home_router)
 app.include_router(ops_router)
 app.mount("/", StaticFiles(directory="frontend", html=True), name="web")
