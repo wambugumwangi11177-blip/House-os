@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import os
 from fastapi import Depends, Header, HTTPException
 from itsdangerous import BadSignature, URLSafeTimedSerializer
@@ -15,6 +16,14 @@ def hash_pin(pin: str) -> str:
     return hashlib.sha256((SECRET + pin).encode()).hexdigest()
 
 
+def session_stamp(u):
+    return hmac.digest(SECRET.encode(), f"{u.id}:{u.pin_hash}".encode(), "sha256").hex()
+
+
+def session_for(u):
+    return {"token": ser.dumps([u.id, session_stamp(u)]), "role": u.role, "name": u.name}
+
+
 def get_db():
     s = SessionLocal()
     try:
@@ -27,11 +36,14 @@ def current_user(authorization: str = Header(default=""), db: Session = Depends(
     if not authorization.startswith("Bearer "):
         raise HTTPException(401, "not signed in")
     try:
-        uid = ser.loads(authorization[7:], max_age=60 * 60 * 24 * 30)
+        payload = ser.loads(authorization[7:], max_age=60 * 60 * 24 * 30)
     except BadSignature:
         raise HTTPException(401, "session expired")
+    if not isinstance(payload, list) or len(payload) != 2:
+        raise HTTPException(401, "please sign in again")
+    uid, stamp = payload
     u = db.get(User, uid)
-    if not u:
+    if not u or not hmac.compare_digest(stamp, session_stamp(u)):
         raise HTTPException(401, "unknown user")
     return u
 

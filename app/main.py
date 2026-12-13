@@ -5,14 +5,14 @@ import time
 from contextlib import asynccontextmanager
 from datetime import date
 from threading import Lock
-from typing import Annotated, Optional
+from typing import Annotated, Optional, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict, FiniteFloat
 from sqlalchemy import select, text
 
-from app.auth import current_user, get_db, hash_pin, owner_only, ser
+from app.auth import current_user, get_db, hash_pin, owner_only, session_for
 from app.db import Base, SessionLocal, engine, now
 from app.models import Audit, Boda, Dispatch, Draft, Item, Photo, Recipe, User
 from app.seed import seed
@@ -116,7 +116,53 @@ def login(b: Login, db=Depends(get_db)):
             _FAILS[key] = recent + [current]
             raise HTTPException(401, "wrong name or PIN")
         _FAILS.pop(key, None)
-    return {"token": ser.dumps(u.id), "role": u.role, "name": u.name}
+    return session_for(u)
+
+class Activation(BaseModel):
+    code: str = Field(max_length=100)
+    pin: str = Field(pattern=r"^[0-9]{6,12}$")
+
+
+@api.post("/activate")
+def activate(body: Activation, db=Depends(get_db)):
+    import hashlib
+    digest = hashlib.sha256(body.code.strip().encode()).hexdigest()
+    if not hmac.compare_digest(digest, os.getenv("OWNER_SETUP_SHA256", "")):
+        raise HTTPException(403, "Invalid setup code")
+    owner = db.scalar(select(User).where(User.role == "owner").with_for_update())
+    if not owner or settings.get(db, "owner_setup_used") == digest:
+        raise HTTPException(409, "This code has already been used. Sign in with your PIN.")
+    if db.scalar(select(User).where(User.role == "helper", User.pin_hash == hash_pin(body.pin))):
+        raise HTTPException(422, "Choose a different PIN")
+    owner.pin_hash = hash_pin(body.pin)
+    settings.put(db, "owner_setup_used", digest)
+    db.commit()
+    with _login_lock:
+        _FAILS.pop(owner.name, None)
+    return session_for(owner)
+
+
+class PinChange(BaseModel):
+    role: Literal["owner", "helper"]
+    current: str = Field(max_length=64)
+    pin: str = Field(pattern=r"^[0-9]{6,12}$")
+
+
+@api.post("/access")
+def change_pin(body: PinChange, db=Depends(get_db), u=Depends(owner_only)):
+    users = {row.role: row for row in db.scalars(select(User).order_by(User.id).with_for_update().execution_options(populate_existing=True))}
+    if not hmac.compare_digest(users["owner"].pin_hash, hash_pin(body.current)):
+        raise HTTPException(403, "Incorrect owner PIN")
+    if any(row.pin_hash == hash_pin(body.pin) for row in users.values()):
+        raise HTTPException(422, "Choose a different PIN")
+    target = users[body.role]
+    target.pin_hash = hash_pin(body.pin)
+    db.commit()
+    with _login_lock:
+        _FAILS.pop(target.name, None)
+    return session_for(users["owner"])
+
+
 
 
 # ---------- items & movements ----------

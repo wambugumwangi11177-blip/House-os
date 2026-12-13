@@ -109,3 +109,35 @@ def test_home_features():
         assert c.post("/api/guests", json={"people": 0, "recipe_ids": [rid]}, headers=ho).status_code == 422
         # ask snapshot works with new data
         assert "answer" in c.post("/api/ask", json={"question": "what's due?"}, headers=ho).json()
+
+
+def test_private_setup_and_access(monkeypatch):
+    import hashlib
+    from app.db import SessionLocal
+    from app.models import User, Setting
+    from sqlalchemy import select
+    from app.auth import hash_pin
+    code = "test-only-activation"
+    monkeypatch.setenv("OWNER_SETUP_SHA256", hashlib.sha256(code.encode()).hexdigest())
+    with TestClient(app) as c:
+        def auth(result):
+            return {"Authorization": "Bearer " + result.json()["token"]}
+        helper = auth(c.post("/api/login", json={"name": "Helper", "pin": "2222"}))
+        data = {"code": code, "pin": "123456"}
+        assert c.post("/api/activate", json={**data, "code": "other"}).status_code == 403
+        try:
+            owner = auth(c.post("/api/activate", json=data))
+            assert c.post("/api/activate", json=data).status_code == 409
+            change = {"current": data["pin"], "pin": "345678", "role": "helper"}
+            assert c.post("/api/access", headers=helper, json=change).status_code == 403
+            assert c.post("/api/access", headers=owner, json=change).status_code == 200
+            assert c.get("/api/dashboard", headers=helper).status_code == 401
+            assert c.post("/api/login", json={"name": "Helper", "pin": change["pin"]}).status_code == 200
+        finally:
+            with SessionLocal() as db:
+                for user in db.scalars(select(User)):
+                    user.pin_hash = hash_pin("1111" if user.role == "owner" else "2222")
+                row = db.get(Setting, "owner_setup_used")
+                if row:
+                    db.delete(row)
+                db.commit()

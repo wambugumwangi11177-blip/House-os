@@ -1,186 +1,1087 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>House OS</title>
-<link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#1f6f4a"><link rel="apple-touch-icon" href="/icon-192.png">
-<style>
-:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--line:#ddd;--bad:#c0392b;--acc:#1f6f4a}
-@media(prefers-color-scheme:dark){:root{--bg:#141414;--fg:#eee;--mut:#999;--line:#333;--bad:#ff6b5b;--acc:#4cc38a}}
-body{margin:0;font:16px system-ui,sans-serif;background:var(--bg);color:var(--fg)}
-#app{max-width:520px;margin:0 auto;padding:12px}
-nav{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}
-button,select,input,textarea{font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);width:100%;box-sizing:border-box;margin:4px 0}
-button{cursor:pointer;width:auto}nav button.on,.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
-.row{border-bottom:1px solid var(--line);padding:8px 0;display:grid;grid-template-columns:1fr auto}
-.row small{grid-column:1/-1;color:var(--mut)}.low b{color:var(--bad)}.bad{color:var(--bad)}
-.card{border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0}
-.btns{display:flex;gap:6px;flex-wrap:wrap}h1,h3{margin:8px 0}pre{white-space:pre-wrap;margin:6px 0}
-label{display:block;color:var(--mut);font-size:14px;margin-top:6px}
-a.btn{display:inline-block;padding:10px;border:1px solid var(--line);border-radius:8px;color:var(--fg);text-decoration:none}
-.card.low{border-color:var(--bad)}
-</style></head><body><div id="app"></div>
-<script>
-const $=s=>document.querySelector(s);
-const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const S={token:localStorage.getItem("t"),role:localStorage.getItem("r"),tab:"stock"};
-const views={};
-async function api(p,m="GET",b){
-  const r=await fetch("/api"+p,{method:m,headers:{"Content-Type":"application/json",...(S.token?{Authorization:"Bearer "+S.token}:{})},body:b?JSON.stringify(b):undefined});
-  if(r.status===401&&p!=="/login"){logout();throw new Error("Signed out")}
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(typeof j.detail==="string"?j.detail:"Request failed");
-  return j}
-function logout(){localStorage.removeItem("t");localStorage.removeItem("r");S.token=null;render()}
-async function login(){try{const r=await api("/login","POST",{name:$("#n").value,pin:$("#p").value});
-  S.token=r.token;S.role=r.role;localStorage.setItem("t",r.token);localStorage.setItem("r",r.role);S.tab="stock";render()}
-  catch(e){$("#err").textContent=e.message}}
-function go(t){S.tab=t;render()}
-function render(){
-  if(!S.token){$("#app").innerHTML=`<h1>House OS</h1><select id="n"><option>Owner</option><option>Helper</option></select><input id="p" type="password" inputmode="numeric" placeholder="PIN"><button class="pri" onclick="login()">Sign in</button><p id="err" class="bad"></p>`;return}
-  const tabs=S.role==="owner"?["stock","log","orders","meals","recipes","chores","bills","appliances","bodas","settings","history","ask"]:["stock","log","orders","chores","meals","appliances"];
-  $("#app").innerHTML=`<nav>${tabs.map(t=>`<button class="${t===S.tab?"on":""}" onclick="go('${t}')">${t}</button>`).join("")}<button onclick="enablePush()" title="Notifications">🔔</button><button onclick="logout()">out</button></nav><div id="v"></div>`;
-  views[S.tab]().catch(e=>{if($("#v"))$("#v").innerHTML=`<p class="bad">${esc(e.message)}</p>`})}
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>House OS</title>
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#1f6f4a" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="stylesheet" href="/ui.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script>
+      const $ = (s) => document.querySelector(s);
+      const esc = (s) =>
+        String(s ?? "").replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[c],
+        );
+      const S = {
+        token: localStorage.getItem("t"),
+        role: localStorage.getItem("r"),
+        tab: "home",
+      };
+      const views = {};
+      async function api(p, m = "GET", b) {
+        const requestId = renderId;
+        const r = await fetch("/api" + p, {
+          method: m,
+          headers: {
+            "Content-Type": "application/json",
+            ...(S.token ? { Authorization: "Bearer " + S.token } : {}),
+          },
+          body: b ? JSON.stringify(b) : undefined,
+        });
+        if (requestId !== renderId) throw Error("Page changed");
+        if (r.status === 401 && p !== "/login") {
+          logout();
+          throw new Error("Signed out");
+        }
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok)
+          throw new Error(
+            typeof j.detail === "string" ? j.detail : "Request failed",
+          );
+        return j;
+      }
+      const icons = {
+        house:
+          '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-house"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />\n  <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />\n</svg>\n',
+        package:
+          '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-package"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z" />\n  <path d="M12 22V12" />\n  <polyline points="3.29 7 12 12 20.71 7" />\n  <path d="m7.5 4.27 9 5.15" />\n</svg>\n',
+        plus: '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-plus"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="M5 12h14" />\n  <path d="M12 5v14" />\n</svg>\n',
+        "shopping-basket":
+          '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-shopping-basket"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="m15 11-1 9" />\n  <path d="m19 11-4-7" />\n  <path d="M2 11h20" />\n  <path d="m3.5 11 1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.7-7.4" />\n  <path d="M4.5 15.5h15" />\n  <path d="m5 11 4-7" />\n  <path d="m9 11 1 9" />\n</svg>\n',
+        "cooking-pot":
+          '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-cooking-pot"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="M2 12h20" />\n  <path d="M20 12v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8" />\n  <path d="m4 8 16-4" />\n  <path d="m8.86 6.78-.45-1.81a2 2 0 0 1 1.45-2.43l1.94-.48a2 2 0 0 1 2.43 1.46l.45 1.8" />\n</svg>\n',
+        "book-open":
+          '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-book-open"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="M12 5v16" />\n  <path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z" />\n</svg>\n',
+        "list-checks":
+          '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-list-checks"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="M13 5h8" />\n  <path d="M13 12h8" />\n  <path d="M13 19h8" />\n  <path d="m3 17 2 2 4-4" />\n  <path d="m3 7 2 2 4-4" />\n</svg>\n',
+        armchair:
+          '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-armchair"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="M19 9V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v3" />\n  <path d="M3 16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v1.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5V11a2 2 0 0 0-4 0z" />\n  <path d="M5 18v2" />\n  <path d="M19 18v2" />\n</svg>\n',
+        "receipt-text":
+          '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-receipt-text"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="M13 16H8" />\n  <path d="M14 8H8" />\n  <path d="M16 12H8" />\n  <path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z" />\n</svg>\n',
+        wallet:
+          '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-wallet"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" />\n  <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />\n</svg>\n',
+        bike: '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-bike"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="M12 17.5v-2.672a2 2 0 0 0-.586-1.414l-2.006-2.006a.5.5 0 0 1 .053-.754l3.116-2.337a.5.5 0 0 1 .716.123l1.113 1.67a2 2 0 0 0 1.664.89H17" />\n  <circle cx="16" cy="5" r="1" fill="currentColor" />\n  <circle cx="18.5" cy="17.5" r="3.5" />\n  <circle cx="5.5" cy="17.5" r="3.5" />\n</svg>\n',
+        history:
+          '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-history"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />\n  <path d="M3 3v5h5" />\n  <path d="M12 7v5l4 2" />\n</svg>\n',
+        sparkles:
+          '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-sparkles"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" />\n  <path d="M20 2v4" />\n  <path d="M22 4h-4" />\n  <circle cx="4" cy="20" r="2" />\n</svg>\n',
+        settings:
+          '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-settings"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" />\n  <circle cx="12" cy="12" r="3" />\n</svg>\n',
+        "shield-check":
+          '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-shield-check"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />\n  <path d="m9 12 2 2 4-4" />\n</svg>\n',
+        bell: '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-bell"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="M10.268 21a2 2 0 0 0 3.464 0" />\n  <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" />\n</svg>\n',
+        "arrow-right":
+          '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-arrow-right"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="M5 12h14" />\n  <path d="m12 5 7 7-7 7" />\n</svg>\n',
+        "calendar-days":
+          '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-calendar-days"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="M8 2v3" />\n  <path d="M16 2v3" />\n  <rect x="3" y="3" width="18" height="18" rx="2" />\n  <path d="M3 9h18" />\n  <path d="M8 13h.01" />\n  <path d="M12 13h.01" />\n  <path d="M16 13h.01" />\n  <path d="M8 17h.01" />\n  <path d="M12 17h.01" />\n  <path d="M16 17h.01" />\n</svg>\n',
+        "chevron-right":
+          '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-chevron-right"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="m9 18 6-6-6-6" />\n</svg>\n',
+        "log-out":
+          '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-log-out"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="m16 17 5-5-5-5" />\n  <path d="M21 12H9" />\n  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />\n</svg>\n',
+        "arrow-left":
+          '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-arrow-left"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="m12 19-7-7 7-7" />\n  <path d="M19 12H5" />\n</svg>\n',
+        menu: '<!-- @license lucide-static v1.91.0 - ISC -->\n<svg aria-hidden="true"\n  class="lucide lucide-menu"\n  xmlns="http://www.w3.org/2000/svg"\n  width="24"\n  height="24"\n  viewBox="0 0 24 24"\n  fill="none"\n  stroke="currentColor"\n  stroke-width="2"\n  stroke-linecap="round"\n  stroke-linejoin="round"\n>\n  <path d="M4 5h16" />\n  <path d="M4 12h16" />\n  <path d="M4 19h16" />\n</svg>\n',
+      };
+      const icon = (k) => icons[k] || icons.house;
+      const brand =
+        '<div class="brand"><i>' + icon("house") + "</i>House OS</div>";
+      const pages = {
+        home: ["Home", "house", "Your household at a glance"],
+        stock: ["Stock", "package", "Quantities, expiry & waste"],
+        log: ["Log stock", "plus", "Use, restock or discard"],
+        orders: ["Orders", "shopping-basket", "Shopping lists & deliveries"],
+        meals: ["Meals", "cooking-pot", "Meal plans & guests"],
+        recipes: ["Recipes", "book-open", "Ingredients & servings"],
+        chores: ["Chores", "list-checks", "Tasks & photo proof"],
+        appliances: ["Appliances", "armchair", "Service & warranties"],
+        bills: ["Bills", "receipt-text", "Due dates & payments"],
+        budget: ["Budget", "wallet", "Spending & limits"],
+        bodas: ["Boda riders", "bike", "Delivery contacts"],
+        history: ["History", "history", "Stock movements & photos"],
+        ask: ["Ask House OS", "sparkles", "Questions & suggestions"],
+        settings: ["Settings", "settings", "Household & delivery"],
+        access: ["Access", "shield-check", "Owner & helper PINs"],
+        alerts: ["Notifications", "bell", "Reminders on this device"],
+      };
+      const colors = ["green", "gold", "rose", "blue", "violet"];
+      const owner = () => S.role === "owner";
+      const allowed = () =>
+        Object.keys(pages).filter(
+          (k) =>
+            owner() ||
+            [
+              "home",
+              "stock",
+              "log",
+              "orders",
+              "meals",
+              "recipes",
+              "chores",
+              "appliances",
+              "alerts",
+            ].includes(k),
+        );
+      const money = (n) =>
+        "KES " +
+        Number(n).toLocaleString("en-KE", { maximumFractionDigits: 2 });
+      const count = (n, s) => n + " " + s + (n === 1 ? "" : "s");
+      const badge = (k) => '<i class="ico">' + icon(pages[k][1]) + "</i>";
+      const btn = (k, content, cls = "") =>
+        `<button class="${cls}" onclick="go('${k}')">${content}</button>`;
+      let tokenParam = new URLSearchParams(location.hash.slice(1)).get("setup");
+      let setupCode = tokenParam || "";
+      if (tokenParam) history.replaceState(null, "", location.pathname);
+      function logout() {
+        localStorage.removeItem("t");
+        localStorage.removeItem("r");
+        S.token = null;
+        S.role = null;
+        S.tab = "home";
+        window.DR = {};
+        window.SG = [];
+        render();
+      }
+      const pinField = (id, label, auto = "new-password") =>
+        `<label>${label}<input type="password" id="${id}" inputmode="numeric" autocomplete="${auto}" required pattern="[0-9]{${auto === "new-password" ? 6 : 4},12}" maxlength="12" placeholder="${auto === "new-password" ? "6–12 digits" : "Enter your PIN"}"></label>`;
+      function signIn(setup = false) {
+        $("#app").innerHTML =
+          `<div class="entry"><div class="login"><div class="art">${brand}</div><section>
+ <h1>${setup ? "Set your owner PIN" : "Welcome home"}</h1>
+ <p class="muted">${setup ? "Use the private setup code for this household." : "Sign in to manage your household."}</p>
+ <form onsubmit="event.preventDefault();login(${setup})">
+ ${setup ? `<label>One-time setup code<input id="code" required autocomplete="off" value="${esc(setupCode)}"></label>` : `<label>Sign in as<select id="n" onchange="roleHint()"><option>Owner</option><option>Helper</option></select></label>`}
+ ${pinField("p", setup ? "Choose a PIN" : "PIN", setup ? "new-password" : "current-password")}${setup ? pinField("again", "Confirm PIN") : ""}
+ <p class="bad" role="alert" id="err"></p><button class="pri">${setup ? "Set PIN & open dashboard" : "Sign in"} ${icon("arrow-right")}</button></form>
+ <button id="hint" class="link" onclick="signIn(${!setup})">${setup ? "Back to sign in" : "First time here? Set your owner PIN"}</button>
+ <p class="muted" id="helperHint" hidden>Ask the household owner for your helper PIN. They can set it under Access.</p></section></div></div>`;
+      }
+      function roleHint() {
+        const h = $("#n").value === "Helper";
+        $("#hint").hidden = h;
+        $("#helperHint").hidden = !h;
+      }
+      function remember(r) {
+        S.token = r.token;
+        S.role = r.role;
+        localStorage.setItem("t", r.token);
+        localStorage.setItem("r", r.role);
+      }
+      async function login(setup) {
+        const f = $("form button");
+        f.disabled = true;
+        try {
+          const pin = $("#p").value;
+          if (setup && pin !== $("#again").value)
+            throw Error("The PINs do not match.");
+          const r = await api(
+            setup ? "/activate" : "/login",
+            "POST",
+            setup
+              ? { code: $("#code").value.trim(), pin }
+              : { name: $("#n").value, pin },
+          );
+          setupCode = "";
+          tokenParam = null;
+          remember(r);
+          go("home");
+        } catch (e) {
+          if ($("#err")) $("#err").textContent = e.message;
+        } finally {
+          f.disabled = false;
+        }
+      }
+      let renderId = 0;
+      function go(k) {
+        S.tab = k;
+        render();
+        window.scrollTo(0, 0);
+      }
+      function directory() {
+        return (
+          '<h2 class="section" id="directory">All tools</h2><div class="tiles">' +
+          allowed()
+            .slice(1)
+            .map((k, i) =>
+              btn(
+                k,
+                `<span class="between">${badge(k)}${icon("chevron-right")}</span><span><b>${pages[k][0]}</b><small>${!owner() && k === "meals" ? "Weekly meal plan" : pages[k][2]}</small></span>`,
+                "tile " + colors[i % 5],
+              ),
+            )
+            .join("") +
+          "</div>"
+        );
+      }
+      function render() {
+        const id = ++renderId;
+        if (!S.token) return signIn(Boolean(setupCode));
+        if (!allowed().includes(S.tab) && S.tab !== "all") S.tab = "home";
+        const tab = S.tab,
+          role = owner() ? "Owner" : "Helper",
+          home = tab === "home",
+          all = tab === "all";
+        const nav = allowed()
+          .map(
+            (k) =>
+              (({
+                stock: "Household",
+                bills: "Management",
+                settings: "Account",
+              })[k]
+                ? `<span class="cap">${{ stock: "Household", bills: "Management", settings: "Account" }[k]}</span>`
+                : "") +
+              btn(k, icon(pages[k][1]) + pages[k][0], tab === k ? "on" : ""),
+          )
+          .join("");
+        const date = new Date().toLocaleDateString("en-GB", {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+          timeZone: "Africa/Nairobi",
+        });
+        $("#app").innerHTML =
+          `<aside>${brand}${nav}</aside><main><div class="wrap"><header>${brand}<span class="muted flex">${icon("calendar-days")}${date}</span>
+ <div class="tools">${owner() ? btn("ask", icon("sparkles") + "Ask House OS", "ask") : ""}<button aria-label="Notifications" onclick="go('alerts')">${icon("bell")}</button>
+ <button class="plain" aria-label="${role} account" onclick="go('${owner() ? "access" : "all"}')"><span class="avatar">${role[0]}</span><span class="role">${role}</span></button>
+ <button title="Sign out" aria-label="Sign out" class="plain" onclick="logout()">${icon("log-out")}</button></div></header>
+ ${home || all ? "" : btn("home", icon("arrow-left") + "Home", "link")}
+ <div class="${home || all ? "" : "sheet"}">${home || all ? "" : "<h1>" + pages[tab][0] + "</h1>"}<div id="v" aria-live="polite">${all ? directory() : '<p class="muted">Loading…</p>'}</div></div>
+ ${home ? directory() : ""}</div></main>
+ <nav class="dock">${["home", "stock", "log", "orders", "all"].map((k, i) => btn(k, icon(k === "all" ? "menu" : pages[k][1]) + ["Home", "Stock", "Log", "Orders", "All"][i], tab === k ? "on" : "")).join("")}</nav>`;
+        if (all) return;
+        views[tab]().catch((e) => {
+          if (renderId === id && $("#v"))
+            $("#v").innerHTML =
+              `<p class="bad">${esc(e.message)}</p><button onclick="render()">Try again</button>`;
+        });
+      }
+      views.access = async () => {
+        $("#v").innerHTML =
+          `<p>Set a separate PIN for your helper. Changing a PIN signs that person out on other devices.</p>
+ <form onsubmit="event.preventDefault();updatePin()"><label>Change PIN for<select id="target"><option value="helper">Helper</option><option value="owner">Owner</option></select></label>
+ ${pinField("current", "Your current owner PIN", "current-password")}${pinField("newPin", "New PIN")}${pinField("again", "Confirm new PIN")}
+ <button class="pri">Save PIN</button><p role="status" id="pinStatus"></p></form>`;
+      };
+      async function updatePin() {
+        const status = $("#pinStatus"),
+          role = $("#target").value,
+          pin = $("#newPin").value;
+        try {
+          if (pin !== $("#again").value) throw Error("The PINs do not match.");
+          const data = await api("/access", "POST", {
+            role,
+            current: $("#current").value,
+            pin,
+          });
+          remember(data);
+          $("form").reset();
+          status.className = "";
+          status.textContent =
+            (role === "owner" ? "Owner" : "Helper") + " PIN updated.";
+        } catch (e) {
+          status.className = "bad";
+          status.textContent = e.message;
+        }
+      }
+      const task = (k, title, detail, color = "") =>
+        btn(
+          k,
+          `${badge(k)}<span>${esc(title)}<small>${esc(detail)}</small></span>${icon("chevron-right")}`,
+          "task " + color,
+        );
+      const metric = (k, title, n, detail, c) =>
+        btn(
+          k,
+          `<div class="between"><span>${title}</span>${badge(k)}</div><strong>${n}</strong><small>${esc(detail)}</small>`,
+          "metric " + c,
+        );
+      function priorities(d, orders, chores) {
+        const list = [];
+        for (const b of d.bills_due || [])
+          list.push(
+            task(
+              "bills",
+              b.name,
+              money(b.amount) +
+                " · " +
+                (b.overdue ? "Overdue" : "Due") +
+                " " +
+                b.next_due,
+              "rose",
+            ),
+          );
+        for (const e of d.expiring)
+          list.push(
+            task(
+              "stock",
+              e.name,
+              (e.expired ? "Expired " : "Expires ") +
+                e.expiry_date +
+                " · " +
+                e.qty +
+                " " +
+                e.unit,
+              "gold",
+            ),
+          );
+        if (d.low.length)
+          list.push(
+            task(
+              "stock",
+              "Low stock",
+              d.low.map((i) => i.name).join(", "),
+              "gold",
+            ),
+          );
+        for (const o of orders)
+          list.push(
+            task(
+              "orders",
+              o.kind === "recipe" ? "Recipe suggestion" : "Order #" + o.id,
+              o.status === "approved" ? "Awaiting delivery" : "Review draft",
+              "blue",
+            ),
+          );
+        for (const a of d.appliance_alerts)
+          list.push(task("appliances", a.appliance, a.type + " · " + a.date));
+        for (const c of chores.filter((x) => !x.done))
+          list.push(
+            task(
+              "chores",
+              c.name,
+              c.needs_photo ? "Photo needed" : "Due today",
+              "violet",
+            ),
+          );
+        return list;
+      }
+      async function snapshot() {
+        const [d, orders, chores] = await Promise.all([
+          api("/dashboard"),
+          api("/drafts"),
+          api("/chores/today"),
+        ]);
+        return { d, orders, chores, list: priorities(d, orders, chores) };
+      }
+      views.alerts = async () => {
+        const { list } = await snapshot();
+        $("#v").innerHTML =
+          `<button class="pri" onclick="enablePush()">${icon("bell")} Enable device reminders</button><h3>Needs attention</h3>${list.join("") || "<p>You’re all caught up.</p>"}`;
+      };
+      function budgetPanel(b) {
+        const limit = b.weekly_budget;
+        return `<div class="between"><h2>Weekly budget</h2>${btn("settings", limit == null ? "Set budget" : "Edit", "link")}</div><div class="balance">${money(b.spent_7d)}</div><small>Spent in the last 7 days${limit != null ? " of " + money(limit) : ""}</small>
+ ${limit > 0 ? `<progress aria-label="Weekly spending" max="${limit}" value="${Math.min(b.spent_7d, limit)}"></progress><small class="${b.remaining < 0 ? "bad" : ""}">${money(Math.abs(b.remaining))} ${b.remaining < 0 ? "over budget" : "remaining"}</small>` : '<p class="muted">Set a limit to track remaining funds.</p>'}
+ ${task("orders", "Draft estimate", money(b.open_order_estimate) + (b.unpriced_lines ? " + " + b.unpriced_lines + " unpriced" : ""), "gold")}`;
+      }
+      views.budget = async () => {
+        const b = await api("/budget");
+        $("#v").innerHTML =
+          budgetPanel(b) +
+          task(
+            "bills",
+            "Household bills",
+            "Review recurring expenses",
+            "blue",
+          ) +
+          task("history", "Purchase history", "View recent transactions");
+      };
+      views.home = async () => {
+        const [{ d, orders, chores, list }, items, meals] = await Promise.all([
+          snapshot(),
+          api("/items"),
+          api("/meals?start=" + td()),
+        ]);
+        const today = meals.find((m) => m.date === td()),
+          pending = orders.filter((o) => o.status === "draft").length;
+        const hour = +new Date().toLocaleTimeString("en-GB", {
+          hour: "2-digit",
+          hourCycle: "h23",
+          timeZone: "Africa/Nairobi",
+        });
+        const greeting =
+          hour < 12
+            ? "Good morning"
+            : hour < 17
+              ? "Good afternoon"
+              : "Good evening";
+        const first = owner() && !items.length;
+        const start = first
+          ? task(
+              "stock",
+              "Add your first item",
+              "Start with something you buy often",
+            ) +
+            task(
+              "access",
+              "Set a helper PIN",
+              "Give your helper separate access",
+              "blue",
+            ) +
+            task(
+              "chores",
+              "Create a chore",
+              "Set a daily or weekly routine",
+              "violet",
+            )
+          : "";
+        $("#v").innerHTML =
+          `<div class="hero"><span class="cap">${owner() ? "Owner" : "Helper"} overview</span><h1>${greeting}</h1><p>${first ? "Let’s set up your household." : list.length ? count(list.length, "update") + " for you today." : "You’re all caught up."}</p>
+ ${btn(first ? "stock" : list.length ? "alerts" : "log", first ? "Add first item" : list.length ? "View updates" : "Log stock", "pri")}</div>
+ <div class="metrics">
+ ${metric("stock", "In stock", items.filter((i) => i.qty > 0).length, d.low.length + " running low", "")}
+ ${metric("orders", "Orders", orders.filter((o) => o.kind === "order").length, owner() ? count(pending, "draft") + " to review" : "Awaiting receipt", "gold")}
+ ${metric("chores", "Chores", d.chores.due ? d.chores.done + " / " + d.chores.due : "0", d.chores.due ? "Completed today" : "None due today", "blue")}
+ ${owner() ? metric("bills", "Bills due", d.bills_due.length, d.bills_due.filter((b) => b.overdue).length + " overdue", "rose") : metric("stock", "Expiry", d.expiring.length, "Check these batches", "rose")}
+ </div><div class="panels"><section class="panel"><div class="between"><h2>${first && !list.length ? "Getting started" : "Needs attention"}</h2>${btn("alerts", "View all", "link")}</div>
+ ${list.slice(0, 3).join("") || start || task("chores", "No outstanding tasks", "View today’s chores")}</section>
+ <section class="panel">${
+   owner()
+     ? budgetPanel(d.budget)
+     : "<h2>Today’s chores</h2>" +
+       (chores
+         .slice(0, 3)
+         .map((c) => task("chores", c.name, c.done ? "Completed" : "To do"))
+         .join("") || "<p>No chores scheduled.</p>")
+ }</section></div>
+ <div class="panels"><section class="panel"><h2>In the kitchen</h2>${task("meals", today ? today.name : "Meal plan", today ? today.servings + " servings" : "View this week’s meals", "gold")}${task("recipes", "Ready to cook", d.can_cook.join(", ") || "Check recipes against stock")}</section>
+ <section class="panel"><h2>Household checks</h2>${task("stock", "Expiry dates", d.expiring.length + (d.expiring.length === 1 ? " batch" : " batches") + " to check", "rose")}${task("appliances", "Appliances", count(d.appliance_alerts.length, "reminder"), "blue")}</section></div>`;
+      };
+      views.stock = async () => {
+        const [d, items] = await Promise.all([
+          api("/dashboard"),
+          api("/items"),
+        ]);
+        items.sort((a, b) => b.low - a.low || a.name.localeCompare(b.name));
+        const rows = items
+          .map(
+            (i) =>
+              `<div class="row ${i.low ? "low" : ""}"><b>${esc(i.name)}</b><span>${i.qty} ${esc(i.unit)}</span><small>par ${i.par_level}${i.days_left != null ? ` · ~${i.days_left}d left` : ""}${i.batches.length ? " · " + i.batches.map((b) => b.qty + " exp " + b.expiry_date.slice(5)).join(", ") : ""}</small></div>`,
+          )
+          .join("");
+        const form =
+          S.role !== "owner"
+            ? ""
+            : `<h3>Add item</h3><input id="an" placeholder="Name"><select id="ac"><option>food</option><option>supplies</option><option>soap</option><option>appliance</option><option>other</option></select><input id="au" placeholder="Unit (kg, L, pcs)"><input id="aq" type="number" step="any" placeholder="Quantity now"><input id="ap" type="number" step="any" placeholder="Par level (reorder at)"><input id="ar" type="number" step="any" placeholder="Usual reorder qty"><button class="pri" onclick="addItem()">Add</button><p id="am" class="bad"></p>`;
+        $("#v").innerHTML = banner(d) + rows + form;
+      };
+      async function addItem() {
+        try {
+          await api("/items", "POST", {
+            name: $("#an").value,
+            category: $("#ac").value,
+            unit: $("#au").value || "pcs",
+            qty: +$("#aq").value || 0,
+            par_level: +$("#ap").value || 0,
+            reorder_qty: +$("#ar").value || 0,
+          });
+          render();
+        } catch (e) {
+          $("#am").textContent = e.message;
+        }
+      }
 
-views.stock=async()=>{
-  const [d,items]=await Promise.all([api("/dashboard"),api("/items")]);
-  items.sort((a,b)=>b.low-a.low||a.name.localeCompare(b.name));
-  const rows=items.map(i=>`<div class="row ${i.low?"low":""}"><b>${esc(i.name)}</b><span>${i.qty} ${esc(i.unit)}</span><small>par ${i.par_level}${i.days_left!=null?` · ~${i.days_left}d left`:""}${i.batches.length?" · "+i.batches.map(b=>b.qty+" exp "+b.expiry_date.slice(5)).join(", "):""}</small></div>`).join("");
-  const form=S.role!=="owner"?"":`<h3>Add item</h3><input id="an" placeholder="Name"><select id="ac"><option>food</option><option>supplies</option><option>soap</option><option>appliance</option><option>other</option></select><input id="au" placeholder="Unit (kg, L, pcs)"><input id="aq" type="number" step="any" placeholder="Quantity now"><input id="ap" type="number" step="any" placeholder="Par level (reorder at)"><input id="ar" type="number" step="any" placeholder="Usual reorder qty"><button class="pri" onclick="addItem()">Add</button><p id="am" class="bad"></p>`;
-  $("#v").innerHTML=banner(d)+rows+form}
-async function addItem(){try{await api("/items","POST",{name:$("#an").value,category:$("#ac").value,unit:$("#au").value||"pcs",qty:+$("#aq").value||0,par_level:+$("#ap").value||0,reorder_qty:+$("#ar").value||0});render()}catch(e){$("#am").textContent=e.message}}
+      function banner(d) {
+        let h = "";
+        if (d.expiring.length)
+          h +=
+            `<div class="card ${d.expiring.some((e) => e.expired) ? "low" : ""}"><b>Expiring</b>` +
+            d.expiring
+              .map(
+                (e) =>
+                  `<div class="row"><span>${esc(e.name)} ${e.qty} ${esc(e.unit)} · ${e.expired ? "EXPIRED " : ""}${e.expiry_date}</span>${e.expired ? `<button onclick="discardBatch(${e.batch_id})">Discard</button>` : ""}</div>`,
+              )
+              .join("") +
+            `</div>`;
+        if (d.bills_due && d.bills_due.length)
+          h += `<p class="bad">Bills: ${d.bills_due.map((b) => esc(b.name) + " " + b.next_due + (b.overdue ? " (overdue)" : "")).join(", ")}</p>`;
+        if (d.appliance_alerts.length)
+          h += `<p class="bad">Appliances: ${d.appliance_alerts.map((a) => esc(a.appliance) + " " + esc(a.type) + " " + a.date).join(", ")}</p>`;
+        if (d.chores.due)
+          h += `<p>Chores today: ${d.chores.done}/${d.chores.due}</p>`;
+        if (d.budget && d.budget.weekly_budget != null)
+          h += `<p>Spent this week: KES ${d.budget.spent_7d.toLocaleString()} of ${d.budget.weekly_budget.toLocaleString()}</p>`;
+        return h;
+      }
+      const td = () =>
+        new Date().toLocaleDateString("sv-SE", { timeZone: "Africa/Nairobi" });
+      async function upload(inp) {
+        const f = inp && inp.files && inp.files[0];
+        if (!f) return null;
+        const bmp = await createImageBitmap(f);
+        const sc = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+        const cv = document.createElement("canvas");
+        cv.width = Math.round(bmp.width * sc);
+        cv.height = Math.round(bmp.height * sc);
+        cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
+        return (
+          await api("/photos", "POST", {
+            data_url: cv.toDataURL("image/jpeg", 0.7),
+          })
+        ).id;
+      }
 
-function banner(d){let h="";
-  if(d.expiring.length)h+=`<div class="card ${d.expiring.some(e=>e.expired)?"low":""}"><b>Expiring</b>`+d.expiring.map(e=>`<div class="row"><span>${esc(e.name)} ${e.qty} ${esc(e.unit)} · ${e.expired?"EXPIRED ":""}${e.expiry_date}</span>${e.expired?`<button onclick="discardBatch(${e.batch_id})">Discard</button>`:""}</div>`).join("")+`</div>`;
-  if(d.bills_due&&d.bills_due.length)h+=`<p class="bad">Bills: ${d.bills_due.map(b=>esc(b.name)+" "+b.next_due+(b.overdue?" (overdue)":"")).join(", ")}</p>`;
-  if(d.appliance_alerts.length)h+=`<p class="bad">Appliances: ${d.appliance_alerts.map(a=>esc(a.appliance)+" "+esc(a.type)+" "+a.date).join(", ")}</p>`;
-  if(d.chores.due)h+=`<p>Chores today: ${d.chores.done}/${d.chores.due}</p>`;
-  if(d.budget&&d.budget.weekly_budget!=null)h+=`<p>Spent this week: KES ${d.budget.spent_7d.toLocaleString()} of ${d.budget.weekly_budget.toLocaleString()}</p>`;
-  return h}
-const td=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
-async function upload(inp){const f=inp&&inp.files&&inp.files[0];if(!f)return null;
-  const bmp=await createImageBitmap(f);const sc=Math.min(1,1024/Math.max(bmp.width,bmp.height));
-  const cv=document.createElement("canvas");cv.width=Math.round(bmp.width*sc);cv.height=Math.round(bmp.height*sc);
-  cv.getContext("2d").drawImage(bmp,0,0,cv.width,cv.height);
-  return (await api("/photos","POST",{data_url:cv.toDataURL("image/jpeg",0.7)})).id}
+      views.log = async () => {
+        const items = await api("/items");
+        $("#v").innerHTML =
+          `<select id="li">${items.map((i) => `<option value="${i.id}">${esc(i.name)} (${i.qty} ${esc(i.unit)})</option>`).join("")}</select><input id="lq" type="number" step="any" placeholder="Quantity"><input id="lp" type="number" step="any" placeholder="Price per unit KES (restock, optional)"><label>Expiry date (restock)<input id="le" type="date"></label><label>Shelf photo (optional)<input id="lf" type="file" accept="image/*" capture="environment"></label><div class="btns"><button onclick="mv('use')">Used</button><button onclick="mv('restock')">Restocked</button><button onclick="mv('waste')">Wasted</button></div><p id="msg"></p>`;
+      };
+      async function mv(reason) {
+        const m = $("#msg");
+        try {
+          const pid = await upload($("#lf"));
+          await api("/movements", "POST", {
+            item_id: +$("#li").value,
+            qty: +$("#lq").value,
+            reason,
+            expiry_date: $("#le").value || null,
+            unit_price: $("#lp").value ? +$("#lp").value : null,
+            photo_id: pid,
+          });
+          await views.log();
+          $("#msg").textContent = "Logged ✓";
+        } catch (e) {
+          m.className = "bad";
+          m.textContent = e.message;
+        }
+      }
 
-views.log=async()=>{
-  const items=await api("/items");
-  $("#v").innerHTML=`<select id="li">${items.map(i=>`<option value="${i.id}">${esc(i.name)} (${i.qty} ${esc(i.unit)})</option>`).join("")}</select><input id="lq" type="number" step="any" placeholder="Quantity"><input id="lp" type="number" step="any" placeholder="Price per unit KES (restock, optional)"><label>Expiry date (restock)<input id="le" type="date"></label><label>Shelf photo (optional)<input id="lf" type="file" accept="image/*" capture="environment"></label><div class="btns"><button onclick="mv('use')">Used</button><button onclick="mv('restock')">Restocked</button><button onclick="mv('waste')">Wasted</button></div><p id="msg"></p>`}
-async function mv(reason){const m=$("#msg");try{const pid=await upload($("#lf"));
-  await api("/movements","POST",{item_id:+$("#li").value,qty:+$("#lq").value,reason,expiry_date:$("#le").value||null,unit_price:$("#lp").value?+$("#lp").value:null,photo_id:pid});
-  await views.log();$("#msg").textContent="Logged ✓"}catch(e){m.className="bad";m.textContent=e.message}}
+      views.orders = async () => {
+        const ds = await api("/drafts");
+        window.DR = {};
+        ds.forEach((d) => (DR[d.id] = d));
+        $("#v").innerHTML =
+          (S.role === "owner"
+            ? `<button onclick="refreshOrder()">Refresh from stock</button>`
+            : "") +
+          (ds.length ? ds.map(card).join("") : "<p>Nothing pending.</p>");
+        if (ds.some((d) => d.fulfil_status === "dispatching"))
+          setTimeout(() => {
+            if (S.tab === "orders" && S.token) render();
+          }, 8000);
+      };
+      function card(d) {
+        let body = "",
+          btns = "";
+        if (d.kind === "order") {
+          const est = d.est_total
+            ? `<p><b>Est. KES ${d.est_total.toLocaleString()}</b>${d.unpriced ? ` <small>(+${d.unpriced} without a price)</small>` : ""}${d.free_delivery_gap ? `<br><small>KES ${d.free_delivery_gap.toLocaleString()} more to reach free delivery</small>` : ""}</p>`
+            : "";
+          body = est + `<pre>${esc(d.text)}</pre>`;
+          if (d.status === "draft") {
+            btns =
+              S.role === "owner"
+                ? `<button class="pri" onclick="approveOrder(${d.id},'boda')">Approve · send boda</button><button onclick="approveOrder(${d.id},'self')">Approve · I'll shop</button><button onclick="decide(${d.id},'reject')">Reject</button>`
+                : "";
+          } else {
+            const L = d.links || {},
+              fs = d.fulfil_status;
+            body +=
+              (fs === "dispatching"
+                ? `<p>Calling bodas… ${(d.dispatches || []).map((x) => esc(x.boda) + ": " + esc(x.status)).join(", ")}</p>`
+                : fs === "accepted" && d.boda
+                  ? `<p><b>${esc(d.boda.name)}</b> is on it · <a href="tel:${esc(d.boda.phone)}">${esc(d.boda.phone)}</a></p>`
+                  : fs === "unassigned"
+                    ? `<p class="bad">No boda accepted this order.</p>`
+                    : fs === "self"
+                      ? `<p>Being shopped or collected by the owner.</p>`
+                      : "") +
+              (S.role === "owner" && (fs === "unassigned" || fs === "self")
+                ? `<div class="btns"><button onclick="redispatch(${d.id})">Call a boda</button>${fs === "unassigned" ? `<button onclick="shopSelf(${d.id})">I'll shop</button>` : ""}</div>`
+                : "") +
+              `<div class="btns"><a class="btn" href="${esc(L.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>${L.store ? `<a class="btn" href="${esc(L.store)}" target="_blank" rel="noopener">Open store</a>` : ""}<button onclick="copyList(${d.id})">Copy</button></div><h3>On arrival</h3>` +
+              d.payload.lines
+                .map(
+                  (l) =>
+                    `<label>${esc(l.name)} (${l.qty} ${esc(l.unit)}) received<input id="rq${l.item_id}" type="number" min="0" max="${l.qty}" step="any" value="${l.qty}" required><input id="rp${l.item_id}" type="number" step="any" placeholder="price per unit KES (optional)"><input id="re${l.item_id}" type="date" title="Expiry (optional)"></label>`,
+                )
+                .join("");
+            btns = `<button class="pri" onclick="receive(${d.id})">Mark received</button>`;
+          }
+        } else {
+          body = `<b>New recipe: ${esc(d.payload.name)}</b> (${d.payload.servings})<pre>${esc(d.payload.ingredients.map((i) => i.item + ": " + i.qty).join("\n"))}</pre>`;
+          btns = `<button class="pri" onclick="decide(${d.id},'approve')">Save recipe</button><button onclick="decide(${d.id},'reject')">Reject</button>`;
+        }
+        return `<div class="card"><small>${esc(d.kind)} · ${esc(d.status)} · ${esc(d.source)}</small>${body}<div class="btns">${btns}</div></div>`;
+      }
+      function copyList(id) {
+        navigator.clipboard.writeText(DR[id].text).then(() => alert("Copied"));
+      }
+      async function receive(id) {
+        try {
+          const prices = {},
+            expiries = {},
+            received = {};
+          DR[id].payload.lines.forEach((l) => {
+            const q = $("#rq" + l.item_id);
+            if (!q.checkValidity())
+              throw new Error("Check received quantities");
+            received[l.item_id] = +q.value;
+            const v = $("#rp" + l.item_id).value,
+              e = $("#re" + l.item_id).value;
+            if (v) prices[l.item_id] = +v;
+            if (e) expiries[l.item_id] = e;
+          });
+          if (
+            DR[id].payload.lines.some((l) => received[l.item_id] < l.qty) &&
+            !confirm(
+              "Close this order with a short delivery? Only received quantities will be added.",
+            )
+          )
+            return;
+          await api(`/drafts/${id}/receive`, "POST", {
+            received,
+            prices,
+            expiries,
+          });
+          render();
+        } catch (e) {
+          alert(e.message);
+        }
+      }
+      async function refreshOrder() {
+        await api("/drafts/refresh", "POST");
+        render();
+      }
+      async function decide(id, a) {
+        try {
+          await api(
+            `/drafts/${id}/${a}`,
+            "POST",
+            a === "receive" ? {} : undefined,
+          );
+          render();
+        } catch (e) {
+          alert(e.message);
+        }
+      }
 
-views.orders=async()=>{
-  const ds=await api("/drafts");window.DR={};ds.forEach(d=>DR[d.id]=d);
-  $("#v").innerHTML=(S.role==="owner"?`<button onclick="refreshOrder()">Refresh from stock</button>`:"")+(ds.length?ds.map(card).join(""):"<p>Nothing pending.</p>");
-  if(ds.some(d=>d.fulfil_status==="dispatching"))setTimeout(()=>{if(S.tab==="orders"&&S.token)render()},8000)}
-function card(d){
-  let body="",btns="";
-  if(d.kind==="order"){
-    const est=d.est_total?`<p><b>Est. KES ${d.est_total.toLocaleString()}</b>${d.unpriced?` <small>(+${d.unpriced} without a price)</small>`:""}${d.free_delivery_gap?`<br><small>KES ${d.free_delivery_gap.toLocaleString()} more to reach free delivery</small>`:""}</p>`:"";
-    body=est+`<pre>${esc(d.text)}</pre>`;
-    if(d.status==="draft"){btns=S.role==="owner"?`<button class="pri" onclick="approveOrder(${d.id},'boda')">Approve · send boda</button><button onclick="approveOrder(${d.id},'self')">Approve · I'll shop</button><button onclick="decide(${d.id},'reject')">Reject</button>`:""}
-    else{const L=d.links||{},fs=d.fulfil_status;
-      body+=(fs==="dispatching"?`<p>Calling bodas… ${(d.dispatches||[]).map(x=>esc(x.boda)+": "+esc(x.status)).join(", ")}</p>`
-        :fs==="accepted"&&d.boda?`<p><b>${esc(d.boda.name)}</b> is on it · <a href="tel:${esc(d.boda.phone)}">${esc(d.boda.phone)}</a></p>`
-        :fs==="unassigned"?`<p class="bad">No boda accepted this order.</p>`
-        :fs==="self"?`<p>Being shopped or collected by the owner.</p>`:"")
-        +(S.role==="owner"&&(fs==="unassigned"||fs==="self")?`<div class="btns"><button onclick="redispatch(${d.id})">Call a boda</button>${fs==="unassigned"?`<button onclick="shopSelf(${d.id})">I'll shop</button>`:""}</div>`:"")
-        +`<div class="btns"><a class="btn" href="${esc(L.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>${L.store?`<a class="btn" href="${esc(L.store)}" target="_blank" rel="noopener">Open store</a>`:""}<button onclick="copyList(${d.id})">Copy</button></div><h3>On arrival</h3>`+d.payload.lines.map(l=>`<label>${esc(l.name)} (${l.qty} ${esc(l.unit)}) received<input id="rq${l.item_id}" type="number" min="0" max="${l.qty}" step="any" value="${l.qty}" required><input id="rp${l.item_id}" type="number" step="any" placeholder="price per unit KES (optional)"><input id="re${l.item_id}" type="date" title="Expiry (optional)"></label>`).join("");
-      btns=`<button class="pri" onclick="receive(${d.id})">Mark received</button>`}}
-  else{body=`<b>New recipe: ${esc(d.payload.name)}</b> (${d.payload.servings})<pre>${esc(d.payload.ingredients.map(i=>i.item+": "+i.qty).join("\n"))}</pre>`;
-    btns=`<button class="pri" onclick="decide(${d.id},'approve')">Save recipe</button><button onclick="decide(${d.id},'reject')">Reject</button>`}
-  return `<div class="card"><small>${esc(d.kind)} · ${esc(d.status)} · ${esc(d.source)}</small>${body}<div class="btns">${btns}</div></div>`}
-function copyList(id){navigator.clipboard.writeText(DR[id].text).then(()=>alert("Copied"))}
-async function receive(id){try{const prices={},expiries={},received={};DR[id].payload.lines.forEach(l=>{const q=$("#rq"+l.item_id);if(!q.checkValidity())throw new Error("Check received quantities");received[l.item_id]=+q.value;const v=$("#rp"+l.item_id).value,e=$("#re"+l.item_id).value;if(v)prices[l.item_id]=+v;if(e)expiries[l.item_id]=e});if(DR[id].payload.lines.some(l=>received[l.item_id]<l.qty)&&!confirm("Close this order with a short delivery? Only received quantities will be added."))return;await api(`/drafts/${id}/receive`,"POST",{received,prices,expiries});render()}catch(e){alert(e.message)}}
-async function refreshOrder(){await api("/drafts/refresh","POST");render()}
-async function decide(id,a){try{await api(`/drafts/${id}/${a}`,"POST",a==="receive"?{}:undefined);render()}catch(e){alert(e.message)}}
+      views.recipes = async () => {
+        const [rs, cc] = await Promise.all([
+          api("/recipes"),
+          api("/recipes/can-cook"),
+        ]);
+        const ok = new Set(cc.map((r) => r.id));
+        const form =
+          S.role !== "owner"
+            ? ""
+            : `<h3>Add recipe</h3><input id="rn" placeholder="Name"><input id="rs" type="number" placeholder="Servings" value="2"><textarea id="ri" rows="4" placeholder="One per line: item:qty&#10;rice:0.4&#10;eggs:4"></textarea><button class="pri" onclick="addRecipe()">Save</button><p id="rm" class="bad"></p>`;
+        $("#v").innerHTML =
+          rs
+            .map(
+              (r) =>
+                `<div class="card"><b>${esc(r.name)}</b> ${ok.has(r.id) ? "✓ in stock" : ""}<br><small>${esc(r.ingredients.map((i) => i.item + " " + i.qty).join(", "))}</small></div>`,
+            )
+            .join("") + form || "<p>No recipes saved yet.</p>";
+      };
+      async function addRecipe() {
+        try {
+          const ingredients = $("#ri")
+            .value.split("\n")
+            .map((l) => l.split(":"))
+            .filter((p) => p.length === 2)
+            .map((p) => ({ item: p[0].trim(), qty: +p[1] }));
+          await api("/recipes", "POST", {
+            name: $("#rn").value,
+            servings: +$("#rs").value || 2,
+            ingredients,
+          });
+          render();
+        } catch (e) {
+          $("#rm").textContent = e.message;
+        }
+      }
 
-views.recipes=async()=>{
-  const [rs,cc]=await Promise.all([api("/recipes"),api("/recipes/can-cook")]);
-  const ok=new Set(cc.map(r=>r.id));
-  const form=S.role!=="owner"?"":`<h3>Add recipe</h3><input id="rn" placeholder="Name"><input id="rs" type="number" placeholder="Servings" value="2"><textarea id="ri" rows="4" placeholder="One per line: item:qty&#10;rice:0.4&#10;eggs:4"></textarea><button class="pri" onclick="addRecipe()">Save</button><p id="rm" class="bad"></p>`;
-  $("#v").innerHTML=rs.map(r=>`<div class="card"><b>${esc(r.name)}</b> ${ok.has(r.id)?"✓ in stock":""}<br><small>${esc(r.ingredients.map(i=>i.item+" "+i.qty).join(", "))}</small></div>`).join("")+form}
-async function addRecipe(){try{
-  const ingredients=$("#ri").value.split("\n").map(l=>l.split(":")).filter(p=>p.length===2).map(p=>({item:p[0].trim(),qty:+p[1]}));
-  await api("/recipes","POST",{name:$("#rn").value,servings:+$("#rs").value||2,ingredients});render()}catch(e){$("#rm").textContent=e.message}}
+      views.ask = async () => {
+        $("#v").innerHTML =
+          `<textarea id="q" rows="3" placeholder="How is the house doing? What can I cook tonight?"></textarea><button class="pri" onclick="askQ()">Ask</button><div id="ans"></div>`;
+      };
+      async function askQ() {
+        $("#ans").textContent = "Thinking…";
+        try {
+          const r = await api("/ask", "POST", { question: $("#q").value });
+          $("#ans").innerHTML =
+            `<p>${esc(r.answer).replace(/\n/g, "<br>")}</p>` +
+            (r.staged.length
+              ? `<p><small>${r.staged.length} suggestion(s) added to Orders for your approval.</small></p>`
+              : "") +
+            (r.rejected.length
+              ? `<p class="bad"><small>${r.rejected.length} suggestion(s) blocked by the validator.</small></p>`
+              : "");
+        } catch (e) {
+          $("#ans").textContent = e.message;
+        }
+      }
+      views.meals = async () => {
+        const [ms, rs] = await Promise.all([
+          api("/meals?start=" + td()),
+          api("/recipes"),
+        ]);
+        let h = ms.length
+          ? ms
+              .map(
+                (m) =>
+                  `<div class="row"><b>${m.date.slice(5)} ${esc(m.meal)}</b><span>${m.servings} ppl</span><small>${esc(m.name)}</small></div>`,
+              )
+              .join("")
+          : "<p>No meals planned yet.</p>";
+        if (S.role === "owner")
+          h += `<div class="btns"><button class="pri" onclick="suggestMeals()">Suggest week</button><button onclick="mealsToOrder()">Add shortfall to order</button></div><div id="sg"></div><h3>Guests</h3><input id="gp" type="number" placeholder="How many people"><div>${rs.map((r) => `<label><input type="checkbox" class="gr" value="${r.id}" style="width:auto"> ${esc(r.name)}</label>`).join("")}</div><div class="btns"><button onclick="guests(false)">Check stock</button><button class="pri" onclick="guests(true)">Add shortfall to order</button></div><div id="gout"></div>`;
+        $("#v").innerHTML = h;
+      };
+      async function suggestMeals() {
+        try {
+          const s = await api("/meals/suggest", "POST", {
+            start: td(),
+            days: 7,
+          });
+          window.SG = s;
+          $("#sg").innerHTML = s.length
+            ? s
+                .map(
+                  (x) =>
+                    `<div class="row"><b>${x.date.slice(5)}</b><span>${x.servings} ppl</span><small>${esc(x.name)}</small></div>`,
+                )
+                .join("") +
+              `<button class="pri" onclick="saveMeals()">Save this plan</button>`
+            : "<p class=bad>Add recipes first.</p>";
+        } catch (e) {
+          $("#sg").textContent = e.message;
+        }
+      }
+      async function saveMeals() {
+        try {
+          await api("/meals", "PUT", {
+            entries: SG.map((x) => ({
+              on_date: x.date,
+              meal: x.meal,
+              recipe_id: x.recipe_id,
+              servings: x.servings,
+            })),
+          });
+          render();
+        } catch (e) {
+          alert(e.message);
+        }
+      }
+      async function mealsToOrder() {
+        try {
+          const r = await api("/meals/to-order", "POST", {
+            start: td(),
+            days: 7,
+          });
+          alert(
+            r.added
+              ? r.added + " item(s) added to the order draft"
+              : "Nothing missing for this plan",
+          );
+        } catch (e) {
+          alert(e.message);
+        }
+      }
+      async function guests(add) {
+        try {
+          const ids = [...document.querySelectorAll(".gr:checked")].map(
+            (x) => +x.value,
+          );
+          const r = await api("/guests", "POST", {
+            people: +$("#gp").value,
+            recipe_ids: ids,
+            add_to_order: add,
+          });
+          $("#gout").innerHTML =
+            (r.plan.missing.length
+              ? "<p class=bad>Short: " +
+                r.plan.missing
+                  .map((m) => esc(m.item) + " " + m.short + " " + esc(m.unit))
+                  .join(", ") +
+                "</p>"
+              : "<p>Everything is in stock.</p>") +
+            (add ? `<p>${r.added} item(s) added to the order draft.</p>` : "");
+        } catch (e) {
+          $("#gout").textContent = e.message;
+        }
+      }
 
-views.ask=async()=>{$("#v").innerHTML=`<textarea id="q" rows="3" placeholder="How is the house doing? What can I cook tonight?"></textarea><button class="pri" onclick="askQ()">Ask</button><div id="ans"></div>`};
-async function askQ(){$("#ans").textContent="Thinking…";try{
-  const r=await api("/ask","POST",{question:$("#q").value});
-  $("#ans").innerHTML=`<p>${esc(r.answer).replace(/\n/g,"<br>")}</p>`+(r.staged.length?`<p><small>${r.staged.length} suggestion(s) added to Orders for your approval.</small></p>`:"")+(r.rejected.length?`<p class="bad"><small>${r.rejected.length} suggestion(s) blocked by the validator.</small></p>`:"")}
-  catch(e){$("#ans").textContent=e.message}}
-views.meals=async()=>{
-  const [ms,rs]=await Promise.all([api("/meals?start="+td()),api("/recipes")]);
-  let h=ms.length?ms.map(m=>`<div class="row"><b>${m.date.slice(5)} ${esc(m.meal)}</b><span>${m.servings} ppl</span><small>${esc(m.name)}</small></div>`).join(""):"<p>No meals planned yet.</p>";
-  if(S.role==="owner")h+=`<div class="btns"><button class="pri" onclick="suggestMeals()">Suggest week</button><button onclick="mealsToOrder()">Add shortfall to order</button></div><div id="sg"></div><h3>Guests</h3><input id="gp" type="number" placeholder="How many people"><div>${rs.map(r=>`<label><input type="checkbox" class="gr" value="${r.id}" style="width:auto"> ${esc(r.name)}</label>`).join("")}</div><div class="btns"><button onclick="guests(false)">Check stock</button><button class="pri" onclick="guests(true)">Add shortfall to order</button></div><div id="gout"></div>`;
-  $("#v").innerHTML=h}
-async function suggestMeals(){try{const s=await api("/meals/suggest","POST",{start:td(),days:7});window.SG=s;
-  $("#sg").innerHTML=s.length?s.map(x=>`<div class="row"><b>${x.date.slice(5)}</b><span>${x.servings} ppl</span><small>${esc(x.name)}</small></div>`).join("")+`<button class="pri" onclick="saveMeals()">Save this plan</button>`:"<p class=bad>Add recipes first.</p>"}catch(e){$("#sg").textContent=e.message}}
-async function saveMeals(){try{await api("/meals","PUT",{entries:SG.map(x=>({on_date:x.date,meal:x.meal,recipe_id:x.recipe_id,servings:x.servings}))});render()}catch(e){alert(e.message)}}
-async function mealsToOrder(){try{const r=await api("/meals/to-order","POST",{start:td(),days:7});alert(r.added?r.added+" item(s) added to the order draft":"Nothing missing for this plan")}catch(e){alert(e.message)}}
-async function guests(add){try{const ids=[...document.querySelectorAll(".gr:checked")].map(x=>+x.value);
-  const r=await api("/guests","POST",{people:+$("#gp").value,recipe_ids:ids,add_to_order:add});
-  $("#gout").innerHTML=(r.plan.missing.length?"<p class=bad>Short: "+r.plan.missing.map(m=>esc(m.item)+" "+m.short+" "+esc(m.unit)).join(", ")+"</p>":"<p>Everything is in stock.</p>")+(add?`<p>${r.added} item(s) added to the order draft.</p>`:"")}catch(e){$("#gout").textContent=e.message}}
+      views.chores = async () => {
+        const cs = await api("/chores/today");
+        let h = cs.length
+          ? cs
+              .map(
+                (c) =>
+                  `<div class="card"><b>${esc(c.name)}</b> ${c.done ? "✓ " + esc(c.done_by) : ""}${c.photo_url ? ` <a href="${esc(c.photo_url)}" target="_blank" rel="noopener">photo</a>` : ""}${c.done ? "" : `${c.needs_photo ? `<label>Photo required<input type="file" accept="image/*" capture="environment" id="cp${c.chore_id}"></label>` : ""}<button class="pri" onclick="doneChore(${c.chore_id},${c.needs_photo})">Done</button>`}</div>`,
+              )
+              .join("")
+          : "<p>Nothing due today.</p>";
+        if (S.role === "owner") {
+          const rp = await api("/chores/report");
+          h +=
+            `<h3>Last 7 days: ${rp.rate == null ? "no data" : rp.rate + "% done"}</h3>` +
+            rp.days
+              .filter((d) => d.missed.length)
+              .map(
+                (d) =>
+                  `<small class="bad">${d.date.slice(5)} missed: ${esc(d.missed.join(", "))}</small><br>`,
+              )
+              .join("") +
+            `<h3>Add chore</h3><input id="cn" placeholder="Chore"><select id="cf"><option value="daily">daily</option><option value="weekly">weekly</option><option value="monthly">monthly</option></select><input id="cd" type="number" placeholder="Weekly: 0=Mon..6=Sun. Monthly: day 1-28"><label><input type="checkbox" id="cph" style="width:auto"> Needs photo</label><button class="pri" onclick="addChore()">Add</button><p id="cm" class="bad"></p>`;
+        }
+        $("#v").innerHTML = h;
+      };
+      async function doneChore(id, np) {
+        try {
+          const pid = np ? await upload($("#cp" + id)) : null;
+          await api(`/chores/${id}/done`, "POST", { photo_id: pid });
+          render();
+        } catch (e) {
+          alert(e.message);
+        }
+      }
+      async function addChore() {
+        try {
+          await api("/chores", "POST", {
+            name: $("#cn").value,
+            frequency: $("#cf").value,
+            day: +$("#cd").value || 0,
+            needs_photo: $("#cph").checked,
+          });
+          render();
+        } catch (e) {
+          $("#cm").textContent = e.message;
+        }
+      }
 
-views.chores=async()=>{
-  const cs=await api("/chores/today");
-  let h=cs.length?cs.map(c=>`<div class="card"><b>${esc(c.name)}</b> ${c.done?"✓ "+esc(c.done_by):""}${c.photo_url?` <a href="${esc(c.photo_url)}" target="_blank" rel="noopener">photo</a>`:""}${c.done?"":`${c.needs_photo?`<label>Photo required<input type="file" accept="image/*" capture="environment" id="cp${c.chore_id}"></label>`:""}<button class="pri" onclick="doneChore(${c.chore_id},${c.needs_photo})">Done</button>`}</div>`).join(""):"<p>Nothing due today.</p>";
-  if(S.role==="owner"){const rp=await api("/chores/report");
-    h+=`<h3>Last 7 days: ${rp.rate==null?"no data":rp.rate+"% done"}</h3>`+rp.days.filter(d=>d.missed.length).map(d=>`<small class="bad">${d.date.slice(5)} missed: ${esc(d.missed.join(", "))}</small><br>`).join("")+`<h3>Add chore</h3><input id="cn" placeholder="Chore"><select id="cf"><option value="daily">daily</option><option value="weekly">weekly</option><option value="monthly">monthly</option></select><input id="cd" type="number" placeholder="Weekly: 0=Mon..6=Sun. Monthly: day 1-28"><label><input type="checkbox" id="cph" style="width:auto"> Needs photo</label><button class="pri" onclick="addChore()">Add</button><p id="cm" class="bad"></p>`}
-  $("#v").innerHTML=h}
-async function doneChore(id,np){try{const pid=np?await upload($("#cp"+id)):null;await api(`/chores/${id}/done`,"POST",{photo_id:pid});render()}catch(e){alert(e.message)}}
-async function addChore(){try{await api("/chores","POST",{name:$("#cn").value,frequency:$("#cf").value,day:+$("#cd").value||0,needs_photo:$("#cph").checked});render()}catch(e){$("#cm").textContent=e.message}}
+      views.bills = async () => {
+        const r = await api("/bills");
+        $("#v").innerHTML =
+          `<p>Monthly total ≈ KES ${r.monthly_total.toLocaleString()}</p>` +
+          r.bills
+            .map(
+              (b) =>
+                `<div class="card ${b.overdue ? "low" : ""}"><b>${esc(b.name)}</b> KES ${b.amount.toLocaleString()} · ${esc(b.frequency)}<br><small>due ${b.next_due}${b.overdue ? " (overdue)" : b.days_until <= 7 ? ` (in ${b.days_until}d)` : ""}${b.autopay ? " · autopay" : ""}</small><div class="btns"><button class="pri" onclick="payBill(${b.id})">Paid</button><button onclick="delBill(${b.id})">Remove</button></div></div>`,
+            )
+            .join("") +
+          `<h3>Add bill</h3><input id="bn" placeholder="Name (power, water, rent...)"><input id="ba" type="number" step="any" placeholder="Amount KES"><select id="bf"><option>monthly</option><option>weekly</option><option>yearly</option><option>once</option></select><label>Next due<input id="bd" type="date"></label><button class="pri" onclick="addBill()">Add</button><p id="bm" class="bad"></p>`;
+      };
+      async function payBill(id) {
+        try {
+          await api(`/bills/${id}/pay`, "POST", {});
+          render();
+        } catch (e) {
+          alert(e.message);
+        }
+      }
+      async function delBill(id) {
+        if (confirm("Remove this bill?")) {
+          await api(`/bills/${id}`, "DELETE");
+          render();
+        }
+      }
+      async function addBill() {
+        try {
+          await api("/bills", "POST", {
+            name: $("#bn").value,
+            amount: +$("#ba").value || 0,
+            frequency: $("#bf").value,
+            next_due: $("#bd").value,
+          });
+          render();
+        } catch (e) {
+          $("#bm").textContent = e.message || "Fill in name and due date";
+        }
+      }
 
-views.bills=async()=>{
-  const r=await api("/bills");
-  $("#v").innerHTML=`<p>Monthly total ≈ KES ${r.monthly_total.toLocaleString()}</p>`+r.bills.map(b=>`<div class="card ${b.overdue?"low":""}"><b>${esc(b.name)}</b> KES ${b.amount.toLocaleString()} · ${esc(b.frequency)}<br><small>due ${b.next_due}${b.overdue?" (overdue)":b.days_until<=7?` (in ${b.days_until}d)`:""}${b.autopay?" · autopay":""}</small><div class="btns"><button class="pri" onclick="payBill(${b.id})">Paid</button><button onclick="delBill(${b.id})">Remove</button></div></div>`).join("")+`<h3>Add bill</h3><input id="bn" placeholder="Name (power, water, rent...)"><input id="ba" type="number" step="any" placeholder="Amount KES"><select id="bf"><option>monthly</option><option>weekly</option><option>yearly</option><option>once</option></select><label>Next due<input id="bd" type="date"></label><button class="pri" onclick="addBill()">Add</button><p id="bm" class="bad"></p>`}
-async function payBill(id){try{await api(`/bills/${id}/pay`,"POST",{});render()}catch(e){alert(e.message)}}
-async function delBill(id){if(confirm("Remove this bill?")){await api(`/bills/${id}`,"DELETE");render()}}
-async function addBill(){try{await api("/bills","POST",{name:$("#bn").value,amount:+$("#ba").value||0,frequency:$("#bf").value,next_due:$("#bd").value});render()}catch(e){$("#bm").textContent=e.message||"Fill in name and due date"}}
+      views.appliances = async () => {
+        const as = await api("/appliances");
+        const tel = (p) =>
+          p
+            ? `<a href="tel:${esc(p.replace(/[^0-9+]/g, ""))}">${esc(p)}</a>`
+            : "";
+        let h =
+          as
+            .map(
+              (a) =>
+                `<div class="card"><b>${esc(a.name)}</b> <small>${esc(a.location)}</small><br><small>${a.warranty_until ? "warranty to " + a.warranty_until + " · " : ""}${a.service_due ? "service due " + a.service_due : "no service schedule"}</small><br>${esc(a.contact_name)} ${tel(a.contact_phone)}${S.role === "owner" ? `<div class="btns"><button onclick="serviced(${a.id})">Serviced today</button><button onclick="delApp(${a.id})">Remove</button></div>` : ""}</div>`,
+            )
+            .join("") || "<p>No appliances yet.</p>";
+        if (S.role === "owner")
+          h += `<h3>Add appliance</h3><input id="pn" placeholder="Name (fridge, washing machine...)"><input id="pl" placeholder="Location"><label>Warranty until<input id="pw" type="date"></label><input id="pi" type="number" placeholder="Service every N days"><label>Last serviced<input id="ps" type="date"></label><input id="pc" placeholder="Who to call (name)"><input id="pp" placeholder="Phone"><button class="pri" onclick="addApp()">Add</button><p id="pm" class="bad"></p>`;
+        $("#v").innerHTML = h;
+      };
+      async function addApp() {
+        try {
+          await api("/appliances", "POST", {
+            name: $("#pn").value,
+            location: $("#pl").value,
+            warranty_until: $("#pw").value || null,
+            service_interval_days: +$("#pi").value || null,
+            last_service: $("#ps").value || null,
+            contact_name: $("#pc").value,
+            contact_phone: $("#pp").value,
+          });
+          render();
+        } catch (e) {
+          $("#pm").textContent = e.message;
+        }
+      }
+      async function serviced(id) {
+        await api(`/appliances/${id}/serviced`, "POST");
+        render();
+      }
+      async function delApp(id) {
+        if (confirm("Remove this appliance?")) {
+          await api(`/appliances/${id}`, "DELETE");
+          render();
+        }
+      }
 
-views.appliances=async()=>{
-  const as=await api("/appliances");
-  const tel=p=>p?`<a href="tel:${esc(p.replace(/[^0-9+]/g,""))}">${esc(p)}</a>`:"";
-  let h=as.map(a=>`<div class="card"><b>${esc(a.name)}</b> <small>${esc(a.location)}</small><br><small>${a.warranty_until?"warranty to "+a.warranty_until+" · ":""}${a.service_due?"service due "+a.service_due:"no service schedule"}</small><br>${esc(a.contact_name)} ${tel(a.contact_phone)}${S.role==="owner"?`<div class="btns"><button onclick="serviced(${a.id})">Serviced today</button><button onclick="delApp(${a.id})">Remove</button></div>`:""}</div>`).join("")||"<p>No appliances yet.</p>";
-  if(S.role==="owner")h+=`<h3>Add appliance</h3><input id="pn" placeholder="Name (fridge, washing machine...)"><input id="pl" placeholder="Location"><label>Warranty until<input id="pw" type="date"></label><input id="pi" type="number" placeholder="Service every N days"><label>Last serviced<input id="ps" type="date"></label><input id="pc" placeholder="Who to call (name)"><input id="pp" placeholder="Phone"><button class="pri" onclick="addApp()">Add</button><p id="pm" class="bad"></p>`;
-  $("#v").innerHTML=h}
-async function addApp(){try{await api("/appliances","POST",{name:$("#pn").value,location:$("#pl").value,warranty_until:$("#pw").value||null,service_interval_days:+$("#pi").value||null,last_service:$("#ps").value||null,contact_name:$("#pc").value,contact_phone:$("#pp").value});render()}catch(e){$("#pm").textContent=e.message}}
-async function serviced(id){await api(`/appliances/${id}/serviced`,"POST");render()}
-async function delApp(id){if(confirm("Remove this appliance?")){await api(`/appliances/${id}`,"DELETE");render()}}
+      views.settings = async () => {
+        const b = await api("/budget");
+        $("#v").innerHTML =
+          `<p>This week: KES ${b.spent_7d.toLocaleString()}${b.weekly_budget != null ? ` of ${b.weekly_budget.toLocaleString()} (left ${b.remaining.toLocaleString()})` : ""}</p><p>Open order estimate: KES ${b.open_order_estimate.toLocaleString()}${b.unpriced_lines ? ` (+${b.unpriced_lines} without a price)` : ""}</p>
+  <h3>Budget</h3><label>Weekly grocery budget KES<input id="sb" type="number" value="${b.weekly_budget ?? ""}"></label><label>People in the house<input id="sh" type="number" value="${b.household_size ?? ""}"></label><label>Free-delivery minimum KES<input id="sf" type="number" value="${b.free_delivery_min ?? 600}"></label>
+  <h3>Delivery</h3><label>Shop to buy from (spoken to the boda)<input id="sp" value="${esc(b.pickup_location)}" placeholder="Naivas Kabete"></label><label>Delivery address<input id="sa" value="${esc(b.delivery_address)}" placeholder="Lower Kabete, gate B"></label><label>House contact phone<input id="sc" type="tel" value="${esc(b.house_phone)}" placeholder="07XX XXX XXX"></label><label>When I approve an order<select id="sd"><option value="self" ${b.default_fulfilment === "self" ? "selected" : ""}>I shop myself</option><option value="boda" ${b.default_fulfilment === "boda" ? "selected" : ""}>Call a boda</option></select></label>
+  <button class="pri" onclick="saveSettings()">Save</button><p id="sm"></p>`;
+      };
+      async function saveSettings() {
+        try {
+          const g = (id) => ($(id).value === "" ? null : +$(id).value);
+          await api("/settings", "PUT", {
+            weekly_budget: g("#sb"),
+            household_size: g("#sh"),
+            free_delivery_min: g("#sf"),
+            pickup_location: $("#sp").value,
+            delivery_address: $("#sa").value,
+            house_phone: $("#sc").value,
+            default_fulfilment: $("#sd").value,
+          });
+          await views.settings();
+          $("#sm").textContent = "Saved ✓";
+        } catch (e) {
+          $("#sm").className = "bad";
+          $("#sm").textContent = e.message;
+        }
+      }
 
-views.settings=async()=>{
-  const b=await api("/budget");
-  $("#v").innerHTML=`<p>This week: KES ${b.spent_7d.toLocaleString()}${b.weekly_budget!=null?` of ${b.weekly_budget.toLocaleString()} (left ${b.remaining.toLocaleString()})`:""}</p><p>Open order estimate: KES ${b.open_order_estimate.toLocaleString()}${b.unpriced_lines?` (+${b.unpriced_lines} without a price)`:""}</p>
-  <h3>Budget</h3><label>Weekly grocery budget KES<input id="sb" type="number" value="${b.weekly_budget??""}"></label><label>People in the house<input id="sh" type="number" value="${b.household_size??""}"></label><label>Free-delivery minimum KES<input id="sf" type="number" value="${b.free_delivery_min??600}"></label>
-  <h3>Delivery</h3><label>Shop to buy from (spoken to the boda)<input id="sp" value="${esc(b.pickup_location)}" placeholder="Naivas Kabete"></label><label>Delivery address<input id="sa" value="${esc(b.delivery_address)}" placeholder="Lower Kabete, gate B"></label><label>House contact phone<input id="sc" type="tel" value="${esc(b.house_phone)}" placeholder="07XX XXX XXX"></label><label>When I approve an order<select id="sd"><option value="self" ${b.default_fulfilment==="self"?"selected":""}>I shop myself</option><option value="boda" ${b.default_fulfilment==="boda"?"selected":""}>Call a boda</option></select></label>
-  <button class="pri" onclick="saveSettings()">Save</button><p id="sm"></p>`}
-async function saveSettings(){try{const g=id=>$(id).value===""?null:+$(id).value;
-  await api("/settings","PUT",{weekly_budget:g("#sb"),household_size:g("#sh"),free_delivery_min:g("#sf"),pickup_location:$("#sp").value,delivery_address:$("#sa").value,house_phone:$("#sc").value,default_fulfilment:$("#sd").value});
-  await views.settings();$("#sm").textContent="Saved ✓"}catch(e){$("#sm").className="bad";$("#sm").textContent=e.message}}
+      views.bodas = async () => {
+        const bs = await api("/bodas");
+        $("#v").innerHTML =
+          `<p><small>When you approve an order with "send boda", these riders are called in this order. The first one to press 1 gets the list by SMS.</small></p>` +
+          bs
+            .map(
+              (b) =>
+                `<div class="row"><b>${esc(b.name)}</b><span>${esc(b.phone)}</span><button onclick="delBoda(${b.id})">Remove</button></div>`,
+            )
+            .join("") +
+          `<h3>Add boda</h3><input id="bnm" placeholder="Name"><input id="bph" type="tel" placeholder="Phone 07XX XXX XXX"><button class="pri" onclick="addBoda()">Add</button><p id="bom" class="bad"></p>`;
+      };
+      async function addBoda() {
+        try {
+          await api("/bodas", "POST", {
+            name: $("#bnm").value,
+            phone: $("#bph").value,
+          });
+          render();
+        } catch (e) {
+          $("#bom").textContent = e.message;
+        }
+      }
+      async function delBoda(id) {
+        if (confirm("Remove this boda?")) {
+          await api(`/bodas/${id}`, "DELETE");
+          render();
+        }
+      }
+      async function approveOrder(id, mode) {
+        try {
+          await api(`/drafts/${id}/approve`, "POST", { fulfilment: mode });
+          render();
+        } catch (e) {
+          alert(e.message);
+        }
+      }
+      async function redispatch(id) {
+        try {
+          await api(`/drafts/${id}/dispatch`, "POST");
+          render();
+        } catch (e) {
+          alert(e.message);
+        }
+      }
+      async function shopSelf(id) {
+        try {
+          await api(`/drafts/${id}/self`, "POST");
+          render();
+        } catch (e) {
+          alert(e.message);
+        }
+      }
+      async function discardBatch(id) {
+        if (confirm("Throw this batch away? It is logged as waste.")) {
+          try {
+            await api(`/batches/${id}/discard`, "POST");
+            render();
+          } catch (e) {
+            alert(e.message);
+          }
+        }
+      }
 
-views.bodas=async()=>{
-  const bs=await api("/bodas");
-  $("#v").innerHTML=`<p><small>When you approve an order with "send boda", these riders are called in this order. The first one to press 1 gets the list by SMS.</small></p>`+bs.map(b=>`<div class="row"><b>${esc(b.name)}</b><span>${esc(b.phone)}</span><button onclick="delBoda(${b.id})">Remove</button></div>`).join("")+`<h3>Add boda</h3><input id="bnm" placeholder="Name"><input id="bph" type="tel" placeholder="Phone 07XX XXX XXX"><button class="pri" onclick="addBoda()">Add</button><p id="bom" class="bad"></p>`}
-async function addBoda(){try{await api("/bodas","POST",{name:$("#bnm").value,phone:$("#bph").value});render()}catch(e){$("#bom").textContent=e.message}}
-async function delBoda(id){if(confirm("Remove this boda?")){await api(`/bodas/${id}`,"DELETE");render()}}
-async function approveOrder(id,mode){try{await api(`/drafts/${id}/approve`,"POST",{fulfilment:mode});render()}catch(e){alert(e.message)}}
-async function redispatch(id){try{await api(`/drafts/${id}/dispatch`,"POST");render()}catch(e){alert(e.message)}}
-async function shopSelf(id){try{await api(`/drafts/${id}/self`,"POST");render()}catch(e){alert(e.message)}}
-async function discardBatch(id){if(confirm("Throw this batch away? It is logged as waste.")){try{await api(`/batches/${id}/discard`,"POST");render()}catch(e){alert(e.message)}}}
+      function vkey(s) {
+        const p = "=".repeat((4 - (s.length % 4)) % 4),
+          r = atob((s + p).replace(/-/g, "+").replace(/_/g, "/"));
+        return Uint8Array.from([...r].map((c) => c.charCodeAt(0)));
+      }
+      async function enablePush() {
+        try {
+          if (!("serviceWorker" in navigator) || !("PushManager" in window))
+            throw new Error(
+              "Notifications are not supported here. On iPhone, use Share > Add to Home Screen first.",
+            );
+          const k = await api("/push/key");
+          const reg = await navigator.serviceWorker.register("/sw.js");
+          await navigator.serviceWorker.ready;
+          if ((await Notification.requestPermission()) !== "granted")
+            throw new Error("Permission was not granted.");
+          const sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: vkey(k.key),
+          });
+          await api("/push/subscribe", "POST", sub.toJSON());
+          alert("Notifications are on for this phone.");
+        } catch (e) {
+          alert(e.message);
+        }
+      }
+      if ("serviceWorker" in navigator)
+        navigator.serviceWorker.register("/sw.js").catch(() => {});
 
-function vkey(s){const p="=".repeat((4-s.length%4)%4),r=atob((s+p).replace(/-/g,"+").replace(/_/g,"/"));return Uint8Array.from([...r].map(c=>c.charCodeAt(0)))}
-async function enablePush(){try{
-  if(!("serviceWorker" in navigator)||!("PushManager" in window))throw new Error("Notifications are not supported here. On iPhone, use Share > Add to Home Screen first.");
-  const k=await api("/push/key");const reg=await navigator.serviceWorker.register("/sw.js");await navigator.serviceWorker.ready;
-  if(await Notification.requestPermission()!=="granted")throw new Error("Permission was not granted.");
-  const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:vkey(k.key)});
-  await api("/push/subscribe","POST",sub.toJSON());alert("Notifications are on for this phone.")}catch(e){alert(e.message)}}
-if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
+      views.history = async () => {
+        const h = await api("/history");
+        $("#v").innerHTML =
+          h
+            .map(
+              (x) =>
+                `<div class="row"><b>${esc(x.item)}</b><span>${x.delta > 0 ? "+" : ""}${x.delta} ${esc(x.unit)}</span><small>${new Date(x.ts + "Z").toLocaleString()} · ${esc(x.by)} · ${esc(x.reason)}${x.unit_price ? " · KES " + x.unit_price : ""}${x.photo_url ? ` · <a href="${esc(x.photo_url)}" target="_blank" rel="noopener">photo</a>` : ""}</small></div>`,
+            )
+            .join("") || "<p>No activity yet.</p>";
+      };
 
-views.history=async()=>{
-  const h=await api("/history");
-  $("#v").innerHTML=h.map(x=>`<div class="row"><b>${esc(x.item)}</b><span>${x.delta>0?"+":""}${x.delta} ${esc(x.unit)}</span><small>${new Date(x.ts+"Z").toLocaleString()} · ${esc(x.by)} · ${esc(x.reason)}${x.unit_price?" · KES "+x.unit_price:""}${x.photo_url?` · <a href="${esc(x.photo_url)}" target="_blank" rel="noopener">photo</a>`:""}</small></div>`).join("")||"<p>No activity yet.</p>"}
-
-render();
-</script></body></html>
+      if (setupCode) signIn(true);
+      else render();
+    </script>
+  </body>
+</html>

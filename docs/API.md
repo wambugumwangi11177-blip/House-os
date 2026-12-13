@@ -3,6 +3,8 @@
 Generated from the code. All paths are on the same host as the app. Auth: `Authorization: Bearer <token>` from `POST /api/login`. Webhook routes are signed by Twilio, and the photo route uses a short-lived signed link.
 
 | Method | Path | Who |
+| POST | `/api/activate` | one-time owner code |
+| POST | `/api/access` | owner with current PIN |
 | GET | `/api/health` | public readiness check |
 |---|---|---|
 | GET | `/api/appliances` | any signed-in user |

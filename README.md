@@ -30,7 +30,7 @@ orchestration/   Decides what runs. The ONLY place the LLM is called (ask.py, ll
 execution/       Deterministic Python: stock math, reorder, batches, bills, chores, meals, dispatch, notify, validator.
 app/             FastAPI app, database models, auth, routes.
 frontend/        Phone-first web app (installable PWA), served by the same service.
-tests/           10 tests covering the main flows.
+tests/           11 tests covering the main flows.
 ```
 
 **The rule that matters:** the LLM never writes to the database. It reads a snapshot computed by deterministic code, may propose actions, and `execution/validator.py` checks every proposal (known items only, sane quantities, allowed types). Valid proposals become **drafts** that the owner approves. Money, stock and permissions are always plain code.
@@ -91,3 +91,6 @@ Each user taps the bell once on their phone. iPhone needs Share, then Add to Hom
 - Photos are stored in the database (compressed to about 1024 px). Move to object storage if volume grows.
 - One house per deployment.
 - Tested with automated tests and a local server only. It has not been run against real Twilio, real push services or a real phone.
+
+## Household access
+Provide the owner a private, random one-time setup code. Store only its SHA-256 hex digest in OWNER_SETUP_SHA256. The owner selects First time here, enters the code and sets a 6–12 digit PIN. In Access, they can change either PIN with their current owner PIN. Rotating the setup digest enables a fresh owner recovery, so restrict Railway access. Do not publish setup links. A changed PIN invalidates sessions for that role. The original seed PIN variables do not override an existing account.
