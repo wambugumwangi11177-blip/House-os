@@ -9,6 +9,9 @@ from typing import Annotated, Optional, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.exception_handlers import request_validation_exception_handler
 from pydantic import BaseModel, Field, ConfigDict, FiniteFloat
 from sqlalchemy import select, text
 
@@ -47,6 +50,14 @@ async def lifespan(_):
 
 app = FastAPI(title="House OS", lifespan=lifespan)
 api = APIRouter(prefix="/api")
+
+
+@app.exception_handler(RequestValidationError)
+async def safe_validation(request, exc):
+    # Never echo submitted credentials in a validation response.
+    if request.url.path == "/api/login":
+        return JSONResponse(status_code=422, content={"detail": "Check your sign-in details. Enter your 12-character household code or leave it blank for the original home. Use a 4–12 digit PIN."})
+    return await request_validation_exception_handler(request,exc)
 
 
 @api.get("/health")

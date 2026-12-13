@@ -145,3 +145,11 @@ def test_private_demo():
         body={"key":"sample-meal-1","recipe_id":2,"servings":1,"confirm":True}
         c.post("/api/tools/cook",headers=owner,json=body).raise_for_status()
         assert c.post("/api/tools/cook",headers=owner,json=body).status_code==409
+
+
+def test_login_validation_does_not_echo_inputs():
+    with TestClient(app) as c:
+        body={"name":"Owner","household":"invalid-household-input","pin":"3"*65}
+        r=c.post("/api/login",json=body)
+        assert r.status_code==422 and "12-character" in r.text
+        assert body["pin"] not in r.text and body["household"] not in r.text

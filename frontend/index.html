@@ -53,9 +53,11 @@
           throw new Error("Signed out");
         }
         const j = await r.json().catch(() => ({}));
+        if (p === "/login" && r.status === 422)
+          throw Error("Check the household code and PIN. Leave the code blank for the original home. Invited homes use the 12-character code issued at registration.");
         if (!r.ok)
           throw new Error(
-            typeof j.detail === "string" ? j.detail : "Request failed",
+            typeof j.detail === "string" ? j.detail : r.status===422 ? "Check the required fields, amounts and dates." : "Request failed",
           );
         return j;
       }
@@ -173,7 +175,7 @@
       const pinField = (id, label, auto = "new-password") =>
         `<label>${label}<input type="password" id="${id}" inputmode="numeric" autocomplete="${auto}" required pattern="[0-9]{${auto === "new-password" ? 6 : 4},12}" maxlength="12" placeholder="${auto === "new-password" ? "6–12 digits" : "Enter your PIN"}"></label>`;
       const homeField = () =>
-        `<label>Household code<input id="houseCode" autocomplete="off" maxlength="12" value="${esc(localStorage.getItem("homeCode") || "")}" placeholder="Leave blank for original home"></label>`;
+        `<label>Household code<input id="houseCode" autocomplete="off" maxlength="12" value="${esc(localStorage.getItem("homeCode") || "")}" placeholder="Leave blank for original home"></label><small>Original home? Leave this blank. Invited homes use the 12-character code from registration.</small>`;
       function householdForm(mode) {
         const joining = mode === "register";
         $("#app").innerHTML =
