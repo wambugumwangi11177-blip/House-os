@@ -499,7 +499,7 @@
           );
         for (const a of d.appliance_alerts)
           list.push(task("appliances", a.appliance, a.type + " · " + a.date));
-        for (const c of chores.filter((x) => !x.done))
+        if (!owner()) for (const c of chores.filter((x) => !x.done))
           list.push(
             task(
               "chores",
@@ -659,7 +659,7 @@
           const est = d.est_total
             ? `<p><b>Est. KES ${d.est_total.toLocaleString()}</b>${d.unpriced ? ` <small>(+${d.unpriced} without a price)</small>` : ""}${d.free_delivery_gap ? `<br><small>KES ${d.free_delivery_gap.toLocaleString()} more to reach free delivery</small>` : ""}</p>`
             : "";
-          body = est + `<pre>${esc(d.text)}</pre>`;
+          body = (owner() ? est : "") + `<pre>${esc(d.text)}</pre>`;
           if (d.status === "draft") {
             btns =
               S.role === "owner"
@@ -683,14 +683,22 @@
               (fs === "unassigned" || fs === "self")
                 ? `<div class="btns"><button onclick="redispatch(${d.id})">Call a boda</button>${fs === "unassigned" ? `<button onclick="shopSelf(${d.id})">I'll shop</button>` : ""}</div>`
                 : "") +
-              `<div class="btns"><a ${S.demo ? "hidden" : ""} class="btn" href="${esc(L.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>${L.store && !S.demo ? `<a class="btn" href="${esc(L.store)}" target="_blank" rel="noopener">Open store</a>` : ""}<button onclick="copyList(${d.id})">Copy</button></div><h3>On arrival</h3>` +
+              (owner() ? `<div class="btns"><a ${S.demo ? "hidden" : ""} class="btn" href="${esc(L.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>${L.store && !S.demo ? `<a class="btn" href="${esc(L.store)}" target="_blank" rel="noopener">Open store</a>` : ""}<button onclick="copyList(${d.id})">Copy</button></div>` : "");
+            if (owner() && fs !== "self") {
+              body += "<p>Awaiting confirmation from the receiving team.</p>";
+            } else {
+              const receipt = `<h3>On arrival</h3>` +
               d.payload.lines
                 .map(
                   (l) =>
                     `<label>${esc(l.name)} (${l.qty} ${esc(l.unit)}) received<input id="rq${l.item_id}" type="number" min="0" max="${l.qty}" step="any" value="${l.qty}" required><input id="rp${l.item_id}" type="number" step="any" placeholder="price per unit KES (optional)"><input id="re${l.item_id}" type="date" title="Expiry (optional)"></label>`,
                 )
                 .join("");
-            btns = `<button class="pri" onclick="receive(${d.id})">Mark received</button>`;
+              const confirm = `<button class="pri" onclick="receive(${d.id})">Mark received</button>`;
+              body += owner()
+                ? `<details><summary>I collected this myself</summary>${receipt}${confirm}</details>`
+                : receipt + confirm;
+            }
           }
         } else {
           body = `<b>New recipe: ${esc(d.payload.name)}</b> (${d.payload.servings})<pre>${esc(d.payload.ingredients.map((i) => i.item + ": " + i.qty).join("\n"))}</pre>`;
@@ -881,7 +889,7 @@
           ? cs
               .map(
                 (c) =>
-                  `<div class="card"><b>${esc(c.name)}</b> ${c.done ? "✓ " + esc(c.done_by) : ""}${c.photo_url ? ` <a href="${esc(c.photo_url)}" target="_blank" rel="noopener">photo</a>` : ""}${c.done ? "" : `${c.needs_photo ? `<label>Photo required<input type="file" accept="image/*" capture="environment" id="cp${c.chore_id}"></label>` : ""}<button class="pri" onclick="doneChore(${c.chore_id},${c.needs_photo})">Done</button>`}</div>`,
+                  `<div class="card"><b>${esc(c.name)}</b> ${c.done ? "✓ " + esc(c.done_by) : ""}${c.photo_url ? ` <a href="${esc(c.photo_url)}" target="_blank" rel="noopener">photo</a>` : ""}${c.done || owner() ? "" : `${c.needs_photo ? `<label>Photo required<input type="file" accept="image/*" capture="environment" id="cp${c.chore_id}"></label>` : ""}<button class="pri" onclick="doneChore(${c.chore_id},${c.needs_photo})">Done</button>`}</div>`,
               )
               .join("")
           : "<p>Nothing due today.</p>";

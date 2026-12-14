@@ -41,6 +41,19 @@ const groups = {
   ],
   Account: ["alerts", "policy", "settings", "access", "admin"],
 };
+function toolLabel(k) {
+  if (!owner()) {
+    const staff = {
+      orders: ["Receive delivery", "Check quantities against approved orders"],
+      automate: ["Attendance", "Clock in or out and check your hours"],
+      inbox: ["Inbox", "My assignments and submissions"],
+      work: ["Household book", "Shared records and my work"],
+      meals: ["Meals", "Meals for the household"],
+    };
+    if (staff[k]) return staff[k];
+  }
+  return [pages[k][0], pages[k][2]];
+}
 function sidebar(tab) {
   const permitted = allowed();
   return Object.entries(groups)
@@ -52,7 +65,7 @@ function sidebar(tab) {
             "</span>" +
             list
               .map((k) =>
-                btn(k, icon(pages[k][1]) + pages[k][0], tab === k ? "on" : ""),
+                btn(k, icon(pages[k][1]) + toolLabel(k)[0], tab === k ? "on" : ""),
               )
               .join("")
         : "";
@@ -103,9 +116,9 @@ function allTools() {
                     k,
                     badge(k) +
                       "<span>" +
-                      pages[k][0] +
+                      toolLabel(k)[0] +
                       "<small>" +
-                      pages[k][2] +
+                      toolLabel(k)[1] +
                       "</small></span>",
                     "searchable toolbutton",
                   ),
@@ -246,21 +259,20 @@ views.quick = async () => {
             ) + way("shelf", "Count shelf items", "Photo or barcode")
           : ""),
     ) +
-    panel(
-      "Household work",
-      toRecord("incidents", "Report an issue", "Include a photo or note") +
-        toRecord(
-          "claims",
-          "Record an expense",
-          "Submit a claim with its receipt",
-        ) +
-        way("automate", "Attendance", "Clock in or out"),
-    );
+    (owner()
+      ? panel("Manage the household",
+          way("inbox", "Review requests", "Decide on spending and claims") +
+          toRecord("tasks", "Assign work", "Choose a person and due date") +
+          way("automate", "Team attendance", "Review hours and routines"))
+      : panel("My shift",
+          way("orders", "Receive delivery", "Check approved orders on arrival") +
+          toRecord("handover", "Leave a handover", "Pass on a note") +
+          toRecord("incidents", "Report an issue", "Include a photo or note") +
+          toRecord("claims", "Record an expense", "Submit a claim with its receipt") +
+          way("automate", "Attendance", "Clock in or out")));
 };
 function staffStart(w, pack, ms, attendance) {
-  const a = w.entries.filter(
-    (e) => e.state === "open" || e.state === "pending",
-  );
+  const { work: a, shopping } = inboxItems(w, pack?.orders || []);
   const shift = a.find((x) => x.kind === "shifts" && x.due === td());
   const meal = ms.find((x) => x.meal === "dinner") || ms[0];
   const cooking = S.role === "chef" && meal;
@@ -278,7 +290,7 @@ function staffStart(w, pack, ms, attendance) {
       contractor: "Service visits",
       guest: "Your stay",
     }[S.role] || "My day";
-  const hero = `<div class="hero"><span class="cap">${esc(w.me)} · ${esc(S.role)}</span><h1>${title}</h1><p>${cooking ? esc(meal.name) + " · " + meal.servings + " servings" : shift ? esc(shift.title) + " · " + esc(shift.data.start) + " – " + esc(shift.data.end) : a.length + " active records"}</p>${cooking ? `<button class="pri" onclick="showDish(${meal.recipe_id})">Prepare dinner →</button>` : S.role === "guest" ? '<button onclick="openWork(&quot;requests&quot;)">Send a request</button>' : `<button class="pri" onclick="clockAction('${current ? "out" : "in"}',this)">Clock ${current ? "out" : "in"}</button>`}</div>`;
+  const hero = `<div class="hero"><span class="cap">${esc(w.me)} · ${esc(S.role)}</span><h1>${title}</h1><p>${cooking ? esc(meal.name) + " · " + meal.servings + " servings" : shift ? esc(shift.title) + " · " + esc(shift.data.start) + " – " + esc(shift.data.end) : count(a.length, "assignment")}</p>${cooking ? `<button class="pri" onclick="showDish(${meal.recipe_id})">Prepare dinner →</button>` : S.role === "guest" ? '<button onclick="openWork(&quot;requests&quot;)">Send a request</button>' : `<button class="pri" onclick="clockAction('${current ? "out" : "in"}',this)">Clock ${current ? "out" : "in"}</button>`}</div>`;
   const links = Object.keys(w.modules)
     .filter((k) => !["tasks", "shifts"].includes(k))
     .map(
@@ -289,13 +301,13 @@ function staffStart(w, pack, ms, attendance) {
   return (
     hero +
     '<div class="metrics staff">' +
-    metric("inbox", "Inbox", a.length, "Active records", "gold") +
+    metric("inbox", "Inbox", a.length + shopping.length, "Needs your action", "gold") +
     (pack
       ? metric(
           "orders",
-          "Deliveries",
-          pack.orders.length,
-          "Ready to receive",
+          "Receive delivery",
+          shopping.length,
+          "Approved orders",
           "blue",
         )
       : metric(
@@ -407,8 +419,7 @@ views.home = async () => {
   }
   const { d, orders, chores } = p,
     b = d.budget,
-    drafts = orders.filter((o) => o.status === "draft"),
-    pending = w.entries.filter((e) => e.state === "pending"),
+    { shopping: drafts, work: pending } = inboxItems(w, orders),
     decisionCount = drafts.length + pending.length;
   const meal = ms.find((m) => m.meal === "dinner"),
     guest = w.entries.find((e) => e.kind === "guests" && e.data.until >= td()),
@@ -458,7 +469,7 @@ views.home = async () => {
         ? "Good afternoon"
         : "Good evening";
   const head = `<div class="hero"><span class="cap">${esc(S.label)} · ${esc(report.mode)}</span><h1>${greeting}${w.me === "Owner" ? "" : ", " + esc(w.me)}.</h1><p>${esc(action[1])}${guest ? " · " + guest.data.people + " guests, " + displayDay(guest.due) : ""}</p>${btn(action[0], esc(action[2]) + " →", "pri")}</div>
- <div class="metrics">${metric("inbox", "Decisions", decisionCount, "Awaiting review", "gold")}${metric("stock", "Low stock", low.length + " / " + items.length, "Kitchen & cleaning", "")}${metric("chores", "Chores", d.chores.done + " / " + d.chores.due, "Completed today", "blue")}${metric("bills", "Bills due", d.bills_due.length, money(d.bills_due.reduce((s, x) => s + x.amount, 0)) + " · next 7 days", "rose")}</div>`;
+ <div class="metrics">${metric("inbox", "My inbox", decisionCount, "Needs your action", "gold")}${metric("stock", "Low stock", low.length + " / " + items.length, "Kitchen & cleaning", "")}${metric("chores", "Team chores", d.chores.done + " / " + d.chores.due, "Completed today", "blue")}${metric("bills", "Bills due", d.bills_due.length, money(d.bills_due.reduce((s, x) => s + x.amount, 0)) + " · next 7 days", "rose")}</div>`;
   const utilityCard = (k) =>
     `<button class="resource" onclick="openMeter('${k}')">${utilitySummary(utils[k])}</button>`;
   const budgetLeft =
@@ -500,6 +511,7 @@ views.home = async () => {
   const people = w.entries.filter(
     (e) => e.kind === "tasks" && e.state === "open",
   );
+  const deliveries = orders.filter((o) => o.status === "approved" && o.kind === "order");
   const suggestions = brief.notes
     .map(([title, reason, page]) =>
       page === "recipes" && brief.dish
@@ -597,6 +609,8 @@ views.home = async () => {
     ],
     team: [
       "People & work",
+      (deliveries.length ? way("orders", "Awaiting delivery",
+        count(deliveries.length, "approved order") + " · awaiting receipt") : "") +
       way(
         "automate",
         "Attendance & routines",

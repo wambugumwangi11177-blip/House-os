@@ -288,22 +288,34 @@ views.work = async () => {
       (rows.map((e) => entryCard(e, w)).join("") || empty);
   }
 };
+// Visible records include outgoing notes and other people's assignments.
+// The dashboard and inbox must agree on what needs this person's action.
+function inboxItems(w, orders) {
+  const shopping = orders.filter((d) => owner()
+    ? d.status === "draft"
+    : d.kind === "order" && d.status === "approved");
+  const work = w.entries.filter((e) => {
+    if (e.state === "pending") return owner() && e.actions.includes("approve");
+    if (e.state !== "open" || !e.actions.length) return false;
+    return !e.assigned || e.assigned === w.me;
+  });
+  return { shopping, work };
+}
 views.inbox = async () => {
-  const w = await api("/work"),
-    drafts = canStock() ? await api("/drafts") : [];
-  const active = w.entries.filter((e) => ["pending", "open"].includes(e.state));
+  const [w, orders] = await Promise.all([
+    api("/work"), canStock() ? api("/drafts") : [],
+  ]);
+  const { shopping, work } = inboxItems(w, orders);
+  const pending = !owner() ? w.entries.filter((e) =>
+    e.state === "pending" && e.actor === w.me) : [];
   $("#v").innerHTML =
-    (drafts.length
-      ? task(
-          "orders",
-          "Shopping & recipes",
-          count(drafts.length, "open order or draft"),
-          "gold",
-        )
-      : "") +
-    message("Approvals record decisions. Payments are handled separately.") +
-    (active.map((e) => entryCard(e, w)).join("") ||
-      message("Everything reviewed.")) +
+    (shopping.length ? task("orders",
+      owner() ? "Review drafts" : "Receive delivery",
+      count(shopping.length, owner() ? "draft" : "approved order"), "gold") : "") +
+    (owner() ? message("Approvals record decisions. Payments are handled separately.") : "") +
+    work.map((e) => entryCard(e, w)).join("") +
+    (!work.length && !shopping.length ? message("No action needed.") : "") +
+    (pending.length ? block("Sent for review", pending.map((e) => entryCard(e, w)).join("")) : "") +
     btn("work", "Open household book");
 };
 views.team = async () => {

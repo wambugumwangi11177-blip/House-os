@@ -26,8 +26,8 @@ views.automate = async () => {
   for (const row of h)
     totals.set(row.name, (totals.get(row.name) || 0) + (row.seconds || 0));
   let body = block(
-    "Attendance",
-    `<button class="pri" onclick="clockAction('${active ? "out" : "in"}',this)">Clock ${active ? "out" : "in"}</button>` +
+    owner() ? "Team attendance" : "My attendance",
+    (owner() && !active ? "" : `<button class="pri" onclick="clockAction('${active ? "out" : "in"}',this)">Clock ${active ? "out" : "in"}</button>`) +
       message(
         "Completed hours for shifts started in the last 30 days · Nairobi time",
       ) +
