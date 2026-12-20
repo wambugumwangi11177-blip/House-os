@@ -132,13 +132,10 @@ function allTools() {
   );
 }
 function themeToggle() {
-  const dark = document.documentElement.classList.toggle("night");
+  const dark = !document.documentElement.classList.contains("night");
+  applyHouseTheme(dark);
   localStorage.setItem("houseTheme", dark ? "night" : "light");
 }
-document.documentElement.classList.toggle(
-  "night",
-  localStorage.getItem("houseTheme") === "night",
-);
 const jump = (fn, title, desc, klass = "") =>
   `<button class="jump ${klass}" onclick="${fn}"><span>${esc(title)}<small>${esc(desc)}</small></span>${icon("chevron-right")}</button>`;
 const toRecord = (k, title, desc) => jump("openWork('" + k + "')", title, desc);

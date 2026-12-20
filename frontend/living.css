@@ -1,4 +1,4 @@
-:root {
+:root:not(.night) {
   --ink: #252c26;
   --line: #e7e4dc;
   --green: #a5431c;
@@ -7,13 +7,10 @@
   --surface: white;
   --wash: #fcf0e4;
   --accent: #a94319;
+}
+:root {
   font-family:
     -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-}
-.night {
-  --surface: #1d312c;
-  --wash: #384039;
-  --accent: #ffc69f;
 }
 [hidden] {
   display: none !important;
@@ -415,3 +412,42 @@ dialog.living label {
 .living .primary button.active {
   border-bottom-color: var(--accent);
 }
+
+/* Keep the navigation, modal controls and pointer states on the same palette. */
+:root.night {
+  --paper: #151817;
+  --surface: #212624;
+  --wash: #35302a;
+  --ink: #f7f5ef;
+  --m: #c2c7bf;
+  --line: #464c48;
+  --green: #ffc69f;
+  --accent: #ffc69f;
+}
+:root.night :is(.sheet,.panel,.tile,.card,.metric,.inventory,.login,.dishintro,fieldset,.row,.data,input,textarea,select,button,a.btn) {
+  background-color: var(--surface);
+  color: var(--ink);
+  border-color: var(--line);
+}
+:root.night :is(.primary button,.tools button,.task,.itemLink,.matches button,.link,:where(#composer) input) {
+  background: transparent;
+  color: var(--ink);
+}
+:root.night .primary button {
+  color: var(--m);
+  border-bottom-color: transparent;
+}
+:root.night .primary button.active {
+  color: var(--accent);
+  border-bottom-color: currentColor;
+}
+:root.night :is(.link,.demoLink,summary,.ribbon a,.brand) {color:var(--accent)}
+:root.night :is(.ico,.art .brand i) {background-color:var(--wash);color:var(--accent)}
+:root.night .art {background-color:var(--surface)}
+:root.night .art .brand {background:var(--surface);border-radius:12px;padding:5px}
+:root.night :is(input,textarea)::placeholder {color:var(--m);opacity:1}
+:root.night :is(button,a.btn):hover {background-color:#303935;color:var(--ink)}
+:root.night :is(button,a.btn).pri {background:#ffc69f;color:#321a0d;border-color:transparent}
+:root.night :is(button,a.btn).pri:hover {background:#ffdabf;color:#321a0d}
+:root.night .pri small {color:inherit}
+:root.night .bad {color:var(--bad)}

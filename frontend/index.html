@@ -3,9 +3,17 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>House OS</title>
-    <link rel="manifest" href="/manifest.json" />
     <meta name="theme-color" content="#faf9f5" />
+    <title>House OS</title>
+    <script>
+      function applyHouseTheme(dark) {
+        document.documentElement.classList.toggle("night", dark);
+        document.querySelector('meta[name="theme-color"]').content =
+          dark ? "#151817" : "#faf9f5";
+      }
+      applyHouseTheme(localStorage.getItem("houseTheme") === "night");
+    </script>
+    <link rel="manifest" href="/manifest.json" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <link rel="stylesheet" href="/ui.css" /><link rel="stylesheet" href="/living.css" />
   </head>
