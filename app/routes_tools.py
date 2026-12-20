@@ -8,7 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, FiniteFloat
 from sqlalchemy import select
 from app.auth import current_user, get_db, owner_only
-from app.models import Recipe, Item, Entry, User, Draft
+from app.db import now
+from app.models import Audit, Recipe, Item, Entry, User, Draft
 from app.routes_work import once, audit
 from execution import settings, budget, inventory, prep, insights
 
@@ -116,7 +117,54 @@ def barcode(code: str, db=Depends(get_db), u=Depends(current_user)):
     return {"item": settings.get(db, "barcode_" + code)}
 
 
+class PackEvent(BaseModel):
+    action: Literal["opened", "checked", "finished"]
+    size: FiniteFloat | None = Field(default=None, gt=0, le=1000000)
+    key: str = Field(min_length=10, max_length=100)
+
+
+@r.get("/packs/{item_id}")
+def pack_status(item_id: int, db=Depends(get_db), u=Depends(current_user)):
+    ident = settings.get(db, f"pack:{item_id}")
+    opened = db.get(Audit, int(ident)) if ident else None
+    return {"size": opened.detail["size"] if opened else None,
+            "opened": opened.ts if opened else None,
+            "last_days": settings.get_float(db, f"duration:{item_id}")}
+
+
+@r.post("/packs/{item_id}")
+def pack_event(item_id: int, b: PackEvent, db=Depends(get_db), u=Depends(current_user)):
+    if u.role not in ("owner", "helper", "chef", "manager", "keeper"):
+        raise HTTPException(403, "Stock access required")
+    item = db.get(Item, item_id, with_for_update=True)
+    if not item:
+        raise HTTPException(404, "Item not found")
+    once(db, u, "pack-" + b.key)
+    key = f"pack:{item_id}"
+    ident = settings.get(db, key)
+    start = db.get(Audit, int(ident)) if ident else None
+    if b.action == "opened":
+        if start or not b.size or b.size > item.qty:
+            raise HTTPException(409, "Check the package and available quantity")
+        event = Audit(actor=u.name, action="opened", detail=dict(item=item.id, size=b.size, unit=item.unit))
+        db.add(event)
+        db.flush()
+        settings.put(db, key, event.id)
+    elif not start:
+        raise HTTPException(409, "Record the opened package first")
+    elif b.action == "finished":
+        elapsed = round((now() - start.ts).total_seconds() / 86400, 2)
+        settings.put(db, key, "")
+        settings.put(db, f"duration:{item_id}", elapsed)
+        audit(db, u, "finished", item=item.id, opened=start.id, days=elapsed)
+    else:
+        audit(db, u, "still using", item=item.id, opened=start.id)
+    db.commit()
+    return {"recorded": True}
+
+
 class Cook(BaseModel):
+    amounts: dict[str, FiniteFloat] | None = None
     recipe_id: int
     servings: int = Field(ge=1, le=500)
     yield_percent: FiniteFloat = Field(default=100, ge=1, le=100)
@@ -134,6 +182,15 @@ def cook(b: Cook, db=Depends(get_db), u=Depends(current_user)):
     plan = prep.plan(
         db, [{"recipe_id": b.recipe_id, "servings": b.servings * 100 / b.yield_percent}]
     )
+    if b.amounts is not None:
+        if set(b.amounts) != {x["item"] for x in plan["needs"]} or any(
+            not .0001 <= value <= 100000 for value in b.amounts.values()
+        ):
+            raise HTTPException(422, "Check each ingredient and its units")
+        for row in plan["needs"]:
+            row["need"] = round(b.amounts[row["item"]], 4)
+            row["short"] = round(max(0, row["need"] - row["have"]), 4)
+        plan["missing"] = [x for x in plan["needs"] if x["short"] > 0]
     if b.confirm:
         if plan["missing"]:
             raise HTTPException(409, "Insufficient stock. Review the shortage.")

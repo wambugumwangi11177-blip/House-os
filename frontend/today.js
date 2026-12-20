@@ -203,7 +203,7 @@ function groupedStock(items) {
             .map(
               (
                 i,
-              ) => `<div class="inventory searchable"><div><b>${esc(i.name)}</b><small>${esc(i.location || i.category)} · minimum ${i.par_level} ${esc(i.unit)}</small></div><div><b>${num(i.qty)} ${esc(i.unit)}</b><small class="${i.low ? "bad" : ""}">${i.low ? "Low · " : ""}${coverText(i)}</small></div>
+              ) => `<div class="inventory searchable"><div><button class="itemLink" onclick="itemDetails(${i.id})">${esc(i.name)} ›</button><small>${esc(i.location || i.category)} · minimum ${i.par_level} ${esc(i.unit)}</small></div><div><b>${num(i.qty)} ${esc(i.unit)}</b><small class="${i.low ? "bad" : ""}">${i.low ? "Low · " : ""}${coverText(i)}</small></div>
  <button onclick="logItem(${i.id})">Log</button>${i.batches.length ? "<small>" + i.batches.map((x) => num(x.qty) + " expires " + esc(x.expiry_date)).join(" · ") + "</small>" : ""}</div>`,
             )
             .join("") || empty)

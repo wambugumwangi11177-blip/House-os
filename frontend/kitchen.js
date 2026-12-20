@@ -263,7 +263,7 @@ function dishPage(id) {
   $("#kitchen").innerHTML =
     `<button class="link" onclick="kitchenTab('book')">← All recipes</button><div class="dishintro"><span class="cap">${esc(r.author || "Household")} · ${esc(r.origin)} ${r.minutes ? " · " + r.minutes + " min" : ""}</span><h2>${esc(r.name)}</h2>${message(r.cue)}${r.parent ? `<button onclick="dishPage(${r.parent})">See original</button>` : ""} ${S.role !== "keeper" ? `<button onclick="adaptDish(${id})">Save my variation</button>` : ""}</div>
  ${owner() ? `<div class="btns tabs"><button onclick="setTaste(${id},'favorite')">☆ Favourite</button><button onclick="setTaste(${id},'avoid')">Skip in plans</button><button onclick="setTaste(${id},'neutral')">Reset</button></div><p role="status" id="tasteLabel">${tasteLabel(r)}</p>` : ""}
- <div class="panels"><section class="panel"><h2>Ingredients</h2>${field("portions", "Servings", "number", r.servings, 'min="1" max="500"')}<div id="amounts"></div>${r.extras ? block("Also needed · original " + r.servings + " servings", '<div class="methodtext">' + esc(r.extras) + "</div>" + message("Adjust these by hand. Only linked ingredients are deducted.")) : ""}</section>
+ <div class="panels"><section class="panel"><h2>Ingredients</h2>${message(r.measured?"Measured household batch · "+r.servings+" servings":"Saved recipe · "+r.servings+" servings")}${field("portions", "Servings", "number", r.servings, 'min="1" max="500"')}<div id="amounts"></div>${r.extras ? block("Also needed · original " + r.servings + " servings", '<div class="methodtext">' + esc(r.extras) + "</div>" + message("Adjust these by hand. Only linked ingredients are deducted.")) : ""}</section>
  <section class="panel"><h2>Our method</h2>${
    r.steps
      ? r.steps
@@ -280,17 +280,11 @@ function dishPage(id) {
   const input = $("[name=portions]");
   input.oninput = () => {
     if ($("#preview")) $("#preview").innerHTML = "";
-    $("#amounts").innerHTML = r.ingredients
+    $("#amounts").innerHTML = (Number(input.value)!==r.servings?message("Scaled estimate · adjust just this meal"):message("Use your usual amounts or adjust for this meal.")) + r.ingredients
       .map((i) => {
         const it = pantry.find((x) => x.name.toLowerCase() === i.item),
           q = +((i.qty * input.value) / r.servings).toFixed(4);
-        return line(
-          i.item,
-          num(q) +
-            " " +
-            (it?.unit || "") +
-            (it && it.qty < q ? " · short " + num(q - it.qty) : ""),
-        );
+        return `<label>${esc(i.item)} · ${esc(it?.unit || "")}<input type="number" class="mealAmount" min="0.0001" step="0.0001" required value="${q}" oninput="document.querySelector('#preview').replaceChildren()"></label>`;
       })
       .join("");
   };
@@ -300,8 +294,11 @@ function dishPage(id) {
     $("#previewDish").onclick = async () => {
       try {
         if (!input.value || !input.reportValidity()) return;
+        const fields = [...document.querySelectorAll(".mealAmount")]
+        if (!fields.every(el=>el.reportValidity())) return
+        const amounts=Object.fromEntries(fields.map((el,n)=>[r.ingredients[n].item,+el.value]))
         await cookPreview(
-          { recipe_id: id, servings: +input.value, yield_percent: 100 },
+          { recipe_id: id, servings: +input.value, yield_percent: 100, amounts },
           { dataset: { key } },
         );
       } catch (e) {
@@ -377,7 +374,7 @@ function recipeEditor(r) {
           'min="0" max="1440"',
         ) +
         "</div>" +
-        '<div id="parts"></div>' +
+        '<section class="measureGuide"><b>Measure my usual batch</b><p>Zero the empty bowl, then weigh each raw ingredient. Enter the amount for the whole batch in the stock unit. For example, 500 g is 0.5 kg.</p><label><input type="checkbox" name="measured"> I measured these amounts</label><small>Saving leaves stock unchanged.</small></section><div id="parts"></div>' +
         (pantry.length
           ? '<button type="button" onclick="addIngredient()">＋ Link kitchen stock</button>'
           : message(
@@ -415,6 +412,7 @@ async function saveDish({ item, qty, parent, ...d }, f) {
   }));
   const x = await api("/recipes/notebook", "POST", {
     ...d,
+    measured: d.measured === "on",
     minutes: +d.minutes,
     parent: +parent || null,
     ingredients,

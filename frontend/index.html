@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>House OS</title>
     <link rel="manifest" href="/manifest.json" />
-    <meta name="theme-color" content="#1f6f4a" />
+    <meta name="theme-color" content="#faf9f5" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
-    <link rel="stylesheet" href="/ui.css" />
+    <link rel="stylesheet" href="/ui.css" /><link rel="stylesheet" href="/living.css" />
   </head>
   <body>
     <div id="app"></div>
@@ -360,6 +360,8 @@
       }
       let renderId = 0;
       function go(k) {
+        for (const dlg of document.querySelectorAll("dialog.living")) dlg.close();
+        if(owner() && k==="ask") k="home";
         S.tab = k;
         render();
         window.scrollTo(0, 0);
@@ -375,7 +377,7 @@
           role = esc(S.role[0].toUpperCase() + S.role.slice(1)),
           home = tab === "home",
           all = tab === "all";
-        const nav = sidebar(tab);
+        
         const date = new Date().toLocaleDateString("en-GB", {
           weekday: "long",
           day: "numeric",
@@ -383,23 +385,13 @@
           timeZone: "Africa/Nairobi",
         });
         $("#app").innerHTML =
-          `<aside>${brand}${nav}</aside><main><div class="wrap"><header>${brand}<span class="muted flex">${icon("calendar-days")}${date}</span>
- <div class="tools"><button onclick="themeToggle()" aria-label="Change theme"><span style="font:21px sans-serif">◐</span></button>${owner() ? btn("ask", icon("sparkles") + "Ask House OS", "ask") : ""}<button aria-label="Notifications" onclick="go('inbox')">${icon("bell")}</button>
- <button class="plain" aria-label="${role} account" onclick="go('${owner() && !S.demo ? "access" : "all"}')"><span class="avatar">${role[0]}</span><span class="role">${role}</span></button>
- <button title="Sign out" aria-label="Sign out" class="plain" onclick="logout()">${icon("log-out")}</button></div></header>${demoRibbon()}<div id="pending"></div>
- ${home || all ? "" : btn("home", icon("arrow-left") + "Home", "link")}
+          `<main class="living"><div class="wrap">${houseHeader(tab,role)}${demoRibbon()}<div id="pending"></div>
+ ${home || all || ["stock","finance","inbox","quick"].includes(tab) ? "" : btn("all", icon("arrow-left") + "More", "link")}
  <div class="${home || all ? "" : "sheet"}">${home || all ? "" : "<h1>" + pages[tab][0] + "</h1>"}<div id="v" aria-live="polite">${all ? directory() : '<p class="muted">Loading…</p>'}</div></div>
  ${!S.demo && owner() ? '<a class="demoLink" href="/?demo=1">Explore a sample home</a>' : ""}</div></main>
- <nav class="dock">${dock(tab)}</nav>`;
+ `;
         renderPending();
-        if (all) {
-          api("/work")
-            .then((w) => {
-              if ($("#indexBook")) $("#indexBook").innerHTML = workMenu(w);
-            })
-            .catch(() => {});
-          return;
-        }
+        if (all) return;
         views[tab]().catch((e) => {
           if (renderId === id && $("#v"))
             $("#v").innerHTML =
@@ -547,14 +539,14 @@
           api("/items"),
         ]);
         items.sort((a, b) => b.low - a.low || a.name.localeCompare(b.name));
-        const rows = groupedStock(items);
+        const rows = groupedStock(items); livingStock=items;
         const form =
           S.role !== "owner"
             ? ""
             : `<h3>Add item</h3><input id="an" placeholder="Name"><input id="room" aria-label="Location" placeholder="Location, e.g. Laundry"><select aria-label="Category" id="ac"><option value="food">Kitchen</option><option value="supplies">Cleaning supplies</option><option value="soap">Washing soap</option><option>appliance</option><option>other</option></select><input id="au" placeholder="Unit (kg, L, pcs)"><input id="aq" type="number" step="any" placeholder="Quantity now"><input id="ap" type="number" step="any" placeholder="Par level (reorder at)"><input id="ar" type="number" step="any" placeholder="Usual reorder qty"><button class="pri" onclick="addItem()">Add</button><p id="am" class="bad"></p>`;
         $("#v").innerHTML =
           (owner()
-            ? btn("capture", "Receipt") + " " + btn("shelf", "Shelf count")
+            ? btn("orders","Shopping list")+" "+btn("log","Log stock")+" "+btn("capture", "Receipt") + " " + btn("shelf", "Shelf count")
             : "") +
           banner(d) +
           rows +
@@ -766,13 +758,14 @@
         showDeviceOption();
       };
       async function askQ() {
+        const answer=$("#ans");
         $("#ans").textContent = "Thinking…";
         try {
           const r = await api("/ask", "POST", {
             question: $("#q").value,
             cloud: !!$("#cloud")?.checked,
           });
-          $("#ans").innerHTML =
+          answer.innerHTML =
             `<small>${r.mode === "rules" ? "Household rules" : "AI suggestion · " + esc(r.model)}</small><p>${esc(r.answer).replace(/\n/g, "<br>")}</p>` +
             (r.staged.length
               ? `<p><small>${r.staged.length} suggestion(s) added to Orders for your approval.</small></p>`
@@ -781,11 +774,12 @@
               ? `<p class="bad"><small>${r.rejected.length} suggestion(s) blocked by the validator.</small></p>`
               : "");
         } catch (e) {
-          if ($("#ans")) $("#ans").textContent = e.message;
+          answer.textContent=e.message;
         }
       }
       views.meals = async () => {
-        const [ms, rs] = await Promise.all([
+        const [budget, ms, rs] = await Promise.all([
+          owner()?api("/budget"):null,
           api("/meals?start=" + td()),
           api("/recipes"),
         ]);
@@ -798,7 +792,7 @@
               .join("")
           : "<p>No meals planned yet.</p>";
         if (S.role === "owner")
-          h += `<div class="btns"><button class="pri" onclick="suggestMeals()">Suggest week</button><button onclick="mealsToOrder()">Add shortfall to order</button></div><div id="sg"></div><h3>Guests</h3><input id="gp" type="number" placeholder="How many people"><div>${rs
+          h += `<div class="btns"><button class="pri" onclick="suggestMeals()">Suggest week</button><button onclick="mealsToOrder()">Add shortfall to order</button></div><div id="sg"></div><h3>Plan for guests</h3><div class="pair"><label>Household<input id="gp" type="number" min="1" max="500" value="${Number(budget.household_size)||1}"></label><label>Guests<input id="visitors" type="number" min="0" max="499" value="0"></label></div><p id="servingCount"></p><div>${rs
             .filter((r) => r.ingredients.length)
             .map(
               (r) =>
@@ -808,6 +802,11 @@
               "",
             )}</div><div class="btns"><button onclick="guests(false)">Check stock</button><button class="pri" onclick="guests(true)">Add shortfall to order</button></div><div id="gout"></div>`;
         $("#v").innerHTML = btn("recipes", "Family recipes") + h;
+        if (owner()) {
+          const update=()=>{ $("#gout").innerHTML=""; $("#servingCount").textContent=(+$("#gp").value + +$("#visitors").value)+" servings · select recipes below" }
+          for(const field of document.querySelectorAll("#gp,#visitors,.gr")) field.oninput=update
+          update()
+        }
       };
       async function suggestMeals() {
         try {
@@ -861,15 +860,16 @@
       }
       async function guests(add) {
         try {
+          if(!$("#gp").reportValidity()||!$("#visitors").reportValidity())return;
           const ids = [...document.querySelectorAll(".gr:checked")].map(
             (x) => +x.value,
           );
           const r = await api("/guests", "POST", {
-            people: +$("#gp").value,
+            people: +$("#gp").value + +$("#visitors").value,
             recipe_ids: ids,
             add_to_order: add,
           });
-          $("#gout").innerHTML =
+          $("#gout").innerHTML = r.plan.needs.map(x=>line(x.item,"Need "+x.need+" "+x.unit+" · Have "+x.have)).join("") +
             (r.plan.missing.length
               ? "<p class=bad>Short: " +
                 r.plan.missing
@@ -1074,8 +1074,9 @@
         }
       }
       async function approveOrder(id, mode) {
+        if (!confirm(mode==="self"?"Approve this list for self-shopping? No payment will be taken.":"Approve this list and contact a rider? Payments are handled separately."))return;
         try {
-          await api(`/drafts/${id}/approve`, "POST", { fulfilment: mode });
+          await api(`/drafts/${id}/approve`, "POST", { fulfilment: mode, original: DR[id].payload });
           render();
         } catch (e) {
           alert(e.message);
@@ -1156,7 +1157,7 @@
     <script src="/storage.js"></script>
     <script src="/meters.js"></script>
     <script src="/kitchen.js"></script>
-    <script src="/today.js"></script>
+    <script src="/today.js"></script><script src="/living.js"></script>
     <script>
       if (new URLSearchParams(location.search).has("demo")) startDemo();
       else if (invitation) householdForm("register");

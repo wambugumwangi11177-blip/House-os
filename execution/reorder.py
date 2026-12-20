@@ -28,6 +28,8 @@ def upsert_order_draft(s):
     """One open order draft at a time. Rule lines are recomputed; assistant ('llm') and meal-plan ('plan') lines are kept."""
     lines = build_order_lines(s)
     draft = s.scalar(select(Draft).where(Draft.kind == "order", Draft.status == "draft"))
+    if draft and draft.source == "user":
+        return draft
     by_id = {l["item_id"]: l for l in lines}
     for k in (draft.payload.get("lines", []) if draft else []):
         if k.get("source") in ("llm", "plan"):
@@ -62,6 +64,6 @@ def merge_lines(s, lines: list[dict]):
             ex["qty"] = max(ex["qty"], l["qty"])
         else:
             cur[l["item_id"]] = dict(l)
-    draft.payload = {"lines": list(cur.values())}
+    draft.payload = {**draft.payload, "lines": list(cur.values())}
     s.flush()
     return draft

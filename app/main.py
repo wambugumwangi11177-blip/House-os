@@ -383,12 +383,78 @@ def edit_draft(id: int, b: DraftEdit, db=Depends(get_db), u=Depends(owner_only))
     want = {line.item_id: line.qty for line in b.lines}
     if len(want) != len(b.lines) or set(want) - {line["item_id"] for line in d.payload["lines"]}:
         raise HTTPException(422, "each item must appear once and belong to this order")
-    d.payload = {"lines": [{**l, "qty": want[l["item_id"]]} for l in d.payload["lines"] if l["item_id"] in want]}
+    d.payload = {**d.payload, "lines": [{**l, "qty": want[l["item_id"]]} for l in d.payload["lines"] if l["item_id"] in want]}
     db.commit()
     return draft_out(d, db)
 
 
+class BasketItem(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=100)
+    unit: str = Field(min_length=1, max_length=20)
+    qty: FiniteFloat = Field(ge=0.0001, le=100000)
+    brand: str = Field(default="", max_length=70)
+
+
+class Basket(BaseModel):
+    lines: list[BasketItem] = Field(min_length=1, max_length=100)
+    draft_id: int | None = None
+    original: dict | None = None
+    shop: str = Field(default="", max_length=70)
+    stops: str = Field(default="", max_length=200)
+    remember: bool = False
+    fare: FiniteFloat | None = Field(default=None, ge=0, le=100000)
+    method: Literal["cash", "mpesa"] = "cash"
+
+
+@api.get("/shopping")
+def preferences(db=Depends(get_db), u=Depends(owner_only)):
+    saved = {k: v for k, v in db.execute(select(Setting.key, Setting.value).where(
+        Setting.key.startswith("pick:")))}
+    past = db.scalars(select(Draft).where(Draft.kind == "order", Draft.status == "received")
+                      .order_by(Draft.id.desc()).limit(30))
+    return {"saved": saved, "past": [{"id": d.id, "text": delivery.shopping_text(d.payload)}
+                                    for d in past]}
+
+
+@api.post("/shopping")
+def save_basket(b: Basket, db=Depends(get_db), u=Depends(owner_only)):
+    db.scalar(select(User).where(User.id == u.id).with_for_update())
+    d = db.scalar(select(Draft).where(Draft.status == "draft", Draft.kind == "order")
+                  .order_by(Draft.id.desc()).with_for_update())
+    if (d.id if d else None) != b.draft_id or (d and d.payload != b.original):
+        raise HTTPException(409, "The list changed. Reopen Orders before editing.")
+    if not d:
+        d = Draft(kind="order")
+        db.add(d)
+    catalog = {i.name.casefold(): i for i in db.scalars(select(Item))}
+    lines, seen = [], set()
+    for row in b.lines:
+        key = row.name.casefold()
+        if key in seen:
+            raise HTTPException(422, "Combine duplicate items into one quantity.")
+        seen.add(key)
+        item = catalog.get(key)
+        if not item:
+            item = Item(name=row.name, unit=row.unit, category="other")
+            db.add(item)
+            db.flush()
+        if item.unit != row.unit:
+            raise HTTPException(422, f"Use {item.unit} for {item.name}")
+        lines.append(dict(item_id=item.id, name=item.name, unit=item.unit, qty=row.qty,
+                          brand=row.brand, reason="Selected by household", source="user"))
+        if b.remember:
+            settings.put(db, f"pick:{item.id}", row.brand)
+    if b.remember:
+        settings.put(db, "pick:shop", b.shop)
+    d.source = "user"
+    d.payload = dict(lines=lines, shop=b.shop, stops=b.stops, fare=b.fare, method=b.method)
+    db.commit()
+    return {"id": d.id}
+
+
 class ApproveIn(BaseModel):
+    original: dict | None = None
     fulfilment: Optional[str] = None  # "self" | "boda"; order drafts only
 
 
@@ -397,6 +463,8 @@ def approve(id: int, b: ApproveIn = ApproveIn(), db=Depends(get_db), u=Depends(o
     d = _open_draft(db, id)
     mode = None
     if d.kind == "order":
+        if b.original is not None and d.payload != b.original:
+            raise HTTPException(409, "List changed. Review again.")
         check_order(db,d)
         mode = b.fulfilment or settings.get(db, "default_fulfilment", "self")
         if mode not in ("self", "boda"):

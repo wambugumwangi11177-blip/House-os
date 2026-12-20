@@ -10,7 +10,17 @@ import urllib.parse
 
 
 def shopping_text(payload: dict) -> str:
-    return "\n".join(f"- {l['name']}: {l['qty']:g} {l['unit']}" for l in payload.get("lines", []))
+    rows = []
+    if payload.get("shop"):
+        rows.append("Shop: " + payload["shop"])
+    for item in payload.get("lines", []):
+        brand = " · " + item["brand"] if item.get("brand") else ""
+        rows.append(f"- {item['name']}: {item['qty']:g} {item['unit']}{brand}")
+    if payload.get("stops"):
+        rows.append("Stops: " + payload["stops"])
+    if payload.get("shop") or payload.get("stops"):
+        rows.append("Confirm substitutions and prices before buying.")
+    return "\n".join(rows)
 
 
 class LinkDelivery:

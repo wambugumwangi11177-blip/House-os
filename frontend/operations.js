@@ -831,7 +831,7 @@ async function cookPreview(d, f) {
       .join("") +
     (p.missing.length
       ? message("Insufficient stock")
-      : '<button id="deduct">Confirm usage</button>');
+      : '<button id="deduct">Confirm cooked · update stock</button>');
   if ($("#deduct"))
     $("#deduct").onclick = async () => {
       try {

@@ -29,6 +29,7 @@ class Card(BaseModel):
 
 
 class Save(Card):
+    measured: bool = False
     parent: int | None = None
     key: str = Field(min_length=10, max_length=100)
     origin: Literal["Household", "Practical", "Creative", "AI draft"] = "Household"
@@ -50,6 +51,7 @@ def readable(db):
             minutes=m.minutes if m else 0,
             parent=m.parent if m else None,
             origin=m.origin if m else "Household",
+            measured=settings.get(db, "weighed_" + str(r.id)) == "1",
             taste=settings.get(db, "taste_" + str(r.id), "neutral"),
             author=users.get(m.author) if m else None,
         )
@@ -111,6 +113,8 @@ def save(b: Save, db=Depends(get_db), u=Depends(current_user)):
                 origin=b.origin,
             )
         )
+        if b.measured and b.ingredients:
+            settings.put(db, "weighed_" + str(r.id), "1")
         audit(db, u, "recipe saved", title=r.name)
         db.commit()
     except IntegrityError:
