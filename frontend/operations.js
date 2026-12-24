@@ -101,7 +101,7 @@ async function getFile(id) {
 async function decideEntry(id, a, b) {
   if (
     ["archive", "approve", "reject"].includes(a) &&
-    !confirm(a + " this record? This does not send a payment.")
+    !confirm(a[0].toUpperCase() + a.slice(1) + " “" + b.closest("article").querySelector("h3").textContent + "”? " + (a === "archive" ? "This will remove it from active records." : "This does not send a payment."))
   )
     return;
   b.disabled = true;
@@ -333,7 +333,7 @@ views.team = async () => {
     w.people
       .map(
         (x) =>
-          `<div class="between data"><b>${esc(x.name)}</b><small>${esc(x.role)}</small>${w.roles.includes(x.role) ? `<button onclick="revoke(${x.id})">Disable</button>` : ""}</div>`,
+          `<div class="between data"><b>${esc(x.name)}</b><small>${esc(x.role)}</small>${w.roles.includes(x.role) ? `<button onclick="revoke(${x.id},this)">Disable</button>` : ""}</div>`,
       )
       .join("") +
     "<h3>Add a team member</h3>" +
@@ -358,8 +358,9 @@ async function memberAdd(d) {
   await api("/work/member", "POST", d);
   render();
 }
-async function revoke(id) {
-  if (confirm("Disable this account and sign it out?"))
+async function revoke(id,button) {
+  const person = button.closest(".data");
+  if (confirm("Disable " + person.querySelector("b").textContent + " (" + person.querySelector("small").textContent + ")? They will be signed out and lose access."))
     try {
       await api("/work/member/" + id + "/disable", "POST");
       render();
@@ -901,7 +902,7 @@ function renderPending() {
   if (!area) return;
   area.innerHTML = pendingRecords.size
     ? block(
-        "Waiting for connection",
+        "Waiting to send",
         message(
           "Encrypted on this device for this session, up to seven days. Send before signing out.",
         ) +
@@ -909,7 +910,7 @@ function renderPending() {
             .map(
               (r) =>
                 line(r.kind, r.title) +
-                `<button onclick="syncEntry('${r.key}',this)">Send</button><button onclick="discardOffline('${r.key}');renderPending()">Discard</button>`,
+                `<button onclick="syncEntry('${r.key}',this)">Send</button><button onclick="if(confirm(&quot;Delete this unsent record?&quot;)){discardOffline('${r.key}');renderPending()}">Discard</button>`,
             )
             .join(""),
       )

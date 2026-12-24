@@ -557,7 +557,7 @@
             ? btn("orders","Shopping list")+" "+btn("log","Log stock")+" "+btn("capture", "Receipt") + " " + btn("shelf", "Shelf count")
             : "") +
           banner(d) +
-          rows +
+          stockReview(items) + rows +
           form;
       };
       async function addItem() {
@@ -585,7 +585,7 @@
             d.expiring
               .map(
                 (e) =>
-                  `<div class="row"><span>${esc(e.name)} ${e.qty} ${esc(e.unit)} · ${e.expired ? "EXPIRED " : ""}${e.expiry_date}</span>${e.expired ? `<button onclick="discardBatch(${e.batch_id})">Discard</button>` : ""}</div>`,
+                  `<div class="row"><span>${esc(e.name)} ${e.qty} ${esc(e.unit)} · ${e.expired ? "EXPIRED " : ""}${e.expiry_date}</span>${e.expired ? `<button onclick="discardBatch(${e.batch_id},this)">Discard</button>` : ""}</div>`,
               )
               .join("") +
             `</div>`;
@@ -612,7 +612,7 @@
       views.log = async () => {
         const items = await api("/items");
         $("#v").innerHTML =
-          `${commandPanel()}<select aria-label="Item" id="li">${items.map((i) => `<option value="${i.id}">${esc(i.name)} (${i.qty} ${esc(i.unit)})</option>`).join("")}</select><input id="lq" type="number" step="any" placeholder="Quantity"><input id="lp" type="number" step="any" placeholder="Price per unit KES (restock, optional)"><label>Expiry date (restock)<input id="le" type="date"></label><label ${S.demo ? "hidden" : ""}>Shelf photo (optional)<input id="lf" type="file" accept="image/*" capture="environment"></label><div class="btns"><button onclick="mv('use')">Used</button><button onclick="mv('restock')">Restocked</button><button onclick="mv('waste')">Wasted</button></div><p id="msg"></p>`;
+          `${commandPanel()}<select aria-label="Item" id="li">${items.map((i) => `<option value="${i.id}" data-unit="${esc(i.unit)}" data-name="${esc(i.name)}">${esc(i.name)} (${i.qty} ${esc(i.unit)})</option>`).join("")}</select><input id="lq" type="number" step="any" placeholder="Quantity"><input id="lp" type="number" step="any" placeholder="Price per unit KES (restock, optional)"><label>Expiry date (restock)<input id="le" type="date"></label><label ${S.demo ? "hidden" : ""}>Shelf photo (optional)<input id="lf" type="file" accept="image/*" capture="environment"></label><div class="btns"><button onclick="mv('use')">Used</button><button onclick="mv('restock')">Restocked</button><button onclick="mv('waste')">Wasted</button></div><p id="msg"></p>`;
         if (loggingId) {
           $("#li").value = loggingId;
           loggingId = 0;
@@ -621,38 +621,49 @@
       async function mv(reason) {
         const m = $("#msg");
         try {
-          const pid = await upload($("#lf"));
-          await api("/movements", "POST", {
-            item_id: +$("#li").value,
-            qty: +$("#lq").value,
-            reason,
-            expiry_date: $("#le").value || null,
-            unit_price: $("#lp").value ? +$("#lp").value : null,
-            photo_id: pid,
-          });
+          if (m.dataset.busy) return;
+          const item = $("#li").selectedOptions[0], qty = +$("#lq").value;
+          if (!item || !(qty > 0)) throw Error("Choose an item and enter a positive quantity.");
+          const restock = reason === "restock";
+          const body = {item_id:+item.value, qty, reason,
+            expiry_date:restock && $("#le").value || null,
+            unit_price:restock && $("#lp").value ? +$("#lp").value : null};
+          if (body.unit_price < 0) throw Error("Check the unit price.");
+          const action = {use:"Use",restock:"Add",waste:"Discard"}[reason];
+          if (!confirm(action + " " + qty + " " + item.dataset.unit + " of " + item.dataset.name + "? " +
+            (restock ? "Skip this if you already received the order." : "This will reduce stock."))) return;
+          m.dataset.busy="1";
+          m.textContent="Saving…";
+          body.photo_id = await upload($("#lf"));
+          if (!m.isConnected) return;
+          await api("/movements", "POST", body);
+          if (!m.isConnected) return;
+          m.textContent="Saved.";
           await views.log();
           $("#msg").textContent = "Logged ✓";
         } catch (e) {
           m.className = "bad";
+          if (m.textContent === "Saved.") { m.textContent="Saved. Reopen Stock to refresh."; return; }
+          delete m.dataset.busy;
           m.textContent = e.message;
         }
       }
 
       views.orders = async () => {
-        const ds = await api("/drafts");
+        const ds = (await api("/drafts")).filter(d => owner() || (d.kind === "order" && d.status === "approved"));
         window.DR = {};
         ds.forEach((d) => (DR[d.id] = d));
         $("#v").innerHTML =
           (S.role === "owner"
             ? `<button onclick="refreshOrder()">Refresh from stock</button>`
             : "") +
-          (ds.length ? ds.map(card).join("") : "<p>Nothing pending.</p>");
+          (ds.length ? ds.map(card).join("") : "<p>No active deliveries. An approved order will appear here.</p>");
         if (ds.some((d) => d.fulfil_status === "dispatching"))
           setTimeout(() => {
-            if (S.tab === "orders" && S.token) render();
+            if (S.tab === "orders" && S.token && !document.querySelector("[id^=rq]")) render();
           }, 8000);
       };
-      function card(d) {
+      function card(d, canCall = false) {
         let body = "",
           btns = "";
         if (d.kind === "order") {
@@ -663,7 +674,7 @@
           if (d.status === "draft") {
             btns =
               S.role === "owner"
-                ? `${S.code ? "" : `<button class="pri" onclick="approveOrder(${d.id},'boda')">Approve · send boda</button>`}<button onclick="approveOrder(${d.id},'self')">Approve · I'll shop</button><button onclick="decide(${d.id},'reject')">Reject</button>`
+                ? `${S.code || !canCall ? "" : `<button class="pri" onclick="approveOrder(${d.id},'boda')">Approve · send boda</button>`}<button onclick="approveOrder(${d.id},'self')">Approve · I'll shop</button><button onclick="decide(${d.id},'reject')">Reject</button>`
                 : "";
           } else {
             const L = d.links || {},
@@ -678,7 +689,7 @@
                     : fs === "self"
                       ? `<p>Being shopped or collected by the owner.</p>`
                       : "") +
-              (!S.code &&
+              (canCall && !S.code &&
               S.role === "owner" &&
               (fs === "unassigned" || fs === "self")
                 ? `<div class="btns"><button onclick="redispatch(${d.id})">Call a boda</button>${fs === "unassigned" ? `<button onclick="shopSelf(${d.id})">I'll shop</button>` : ""}</div>`
@@ -691,10 +702,10 @@
               d.payload.lines
                 .map(
                   (l) =>
-                    `<label>${esc(l.name)} (${l.qty} ${esc(l.unit)}) received<input id="rq${l.item_id}" type="number" min="0" max="${l.qty}" step="any" value="${l.qty}" required><input id="rp${l.item_id}" type="number" step="any" placeholder="price per unit KES (optional)"><input id="re${l.item_id}" type="date" title="Expiry (optional)"></label>`,
+                    `<label>${esc(l.name)} (${l.qty} ${esc(l.unit)}) received<input id="rq${d.id}-${l.item_id}" type="number" min="0" max="${l.qty}" step="any" value="${l.qty}" required><input id="rp${d.id}-${l.item_id}" type="number" step="any" min="0" aria-label="Unit price in KES" placeholder="price per unit KES (optional)"><input id="re${d.id}-${l.item_id}" type="date" title="Expiry (optional)"></label>`,
                 )
                 .join("");
-              const confirm = `<button class="pri" onclick="receive(${d.id})">Mark received</button>`;
+              const confirm = `<button class="pri" onclick="receive(${d.id},this)">Review delivery</button>`;
               body += owner()
                 ? `<details><summary>I collected this myself</summary>${receipt}${confirm}</details>`
                 : receipt + confirm;
@@ -709,28 +720,30 @@
       function copyList(id) {
         navigator.clipboard.writeText(DR[id].text).then(() => alert("Copied"));
       }
-      async function receive(id) {
+      async function receive(id,button) {
+        if(button.disabled) return;
+        button.disabled=true;
         try {
           const prices = {},
             expiries = {},
             received = {};
           DR[id].payload.lines.forEach((l) => {
-            const q = $("#rq" + l.item_id);
+            const q = $("#rq" + id + "-" + l.item_id);
             if (!q.checkValidity())
               throw new Error("Check received quantities");
             received[l.item_id] = +q.value;
-            const v = $("#rp" + l.item_id).value,
-              e = $("#re" + l.item_id).value;
+            const v = $("#rp" + id + "-" + l.item_id).value,
+              e = $("#re" + id + "-" + l.item_id).value;
+            if (!$("#rp" + id + "-" + l.item_id).checkValidity()) throw Error("Check the unit price for " + l.name);
             if (v) prices[l.item_id] = +v;
             if (e) expiries[l.item_id] = e;
           });
-          if (
-            DR[id].payload.lines.some((l) => received[l.item_id] < l.qty) &&
-            !confirm(
-              "Close this order with a short delivery? Only received quantities will be added.",
-            )
-          )
-            return;
+          const summary = DR[id].payload.lines.map(l => {
+            const n = received[l.item_id];
+            return l.name + ": " + n + " of " + l.qty + " " + l.unit +
+              (n < l.qty ? " (short by " + num(l.qty-n) + ")" : "");
+          });
+          if (!confirm("Close order #" + id + "? Only these quantities will enter stock.\n\n" + summary.join("\n"))) return;
           await api(`/drafts/${id}/receive`, "POST", {
             received,
             prices,
@@ -739,7 +752,7 @@
           render();
         } catch (e) {
           alert(e.message);
-        }
+        } finally { button.disabled=false; }
       }
       async function refreshOrder() {
         await api("/drafts/refresh", "POST");
@@ -897,7 +910,7 @@
           ? cs
               .map(
                 (c) =>
-                  `<div class="card"><b>${esc(c.name)}</b> ${c.done ? "✓ " + esc(c.done_by) : ""}${c.photo_url ? ` <a href="${esc(c.photo_url)}" target="_blank" rel="noopener">photo</a>` : ""}${c.done || owner() ? "" : `${c.needs_photo ? `<label>Photo required<input type="file" accept="image/*" capture="environment" id="cp${c.chore_id}"></label>` : ""}<button class="pri" onclick="doneChore(${c.chore_id},${c.needs_photo})">Done</button>`}</div>`,
+                  `<div class="card"><b>${esc(c.name)}</b> ${c.done ? "✓ " + esc(c.done_by) : ""}${c.photo_url ? ` <a href="${esc(c.photo_url)}" target="_blank" rel="noopener">photo</a>` : ""}${c.done || owner() ? "" : `${c.needs_photo ? `<label>Photo required<input type="file" accept="image/*" capture="environment" id="cp${c.chore_id}" onchange="previewProof(this)"><img hidden alt="Review chore photo" style="width:100%;max-height:260px;object-fit:contain"></label>` : ""}<button class="pri" onclick="doneChore(${c.chore_id},${c.needs_photo})">Done</button>`}</div>`,
               )
               .join("")
           : "<p>Nothing due today.</p>";
@@ -916,6 +929,15 @@
         }
         $("#v").innerHTML = h;
       };
+      function previewProof(input) {
+        const img=input.nextElementSibling;
+        img.hidden=true;
+        const file=input.files[0];
+        if(!file) return;
+        const url=URL.createObjectURL(file);
+        img.onload=img.onerror=e=>{ URL.revokeObjectURL(url); img.hidden=e.type!=="load"; };
+        img.src=url;
+      }
       async function doneChore(id, np) {
         try {
           const pid = np ? await upload($("#cp" + id)) : null;
@@ -942,26 +964,28 @@
       views.bills = async () => {
         const r = await api("/bills");
         $("#v").innerHTML =
-          btn("meters", "Water & electricity") +
+          btn("meters", "Water & electricity") + btn("mpesa", "Match M-Pesa receipt") +
           `<p>Monthly total ≈ KES ${r.monthly_total.toLocaleString()}</p>` +
           r.bills
             .map(
               (b) =>
-                `<div class="card ${b.overdue ? "low" : ""}"><b>${esc(b.name)}</b> KES ${b.amount.toLocaleString()} · ${esc(b.frequency)}<br><small>due ${b.next_due}${b.overdue ? " (overdue)" : b.days_until <= 7 ? ` (in ${b.days_until}d)` : ""}${b.autopay ? " · autopay" : ""}</small><div class="btns"><button class="pri" onclick="payBill(${b.id})">Paid</button><button onclick="delBill(${b.id})">Remove</button></div></div>`,
+                `<div class="card ${b.overdue ? "low" : ""}"><b>${esc(b.name)}</b> KES ${b.amount.toLocaleString()} · ${esc(b.frequency)}<br><small>due ${b.next_due}${b.overdue ? " (overdue)" : b.days_until <= 7 ? ` (in ${b.days_until}d)` : ""}${b.autopay ? " · autopay" : ""}</small><div class="btns"><button class="pri" data-bill="${esc(b.name)} · KES ${b.amount.toLocaleString()} · due ${esc(b.next_due)}" onclick="payBill(${b.id},this)">Mark as paid</button><details><summary>Manage</summary><button onclick="delBill(${b.id},this)">Remove bill</button></details></div></div>`,
             )
             .join("") +
           `<h3>Add bill</h3><input id="bn" placeholder="Name (power, water, rent...)"><input id="ba" type="number" step="any" placeholder="Amount KES"><select id="bf"><option>monthly</option><option>weekly</option><option>yearly</option><option>once</option></select><label>Next due<input id="bd" type="date"></label><button class="pri" onclick="addBill()">Add</button><p id="bm" class="bad"></p>`;
       };
-      async function payBill(id) {
+      async function payBill(id,button) {
+        if (button.disabled || !confirm(button.dataset.bill + "\nRecord an existing payment and update the schedule? No money will be sent.")) return;
+        button.disabled=true;
         try {
           await api(`/bills/${id}/pay`, "POST", {});
           render();
         } catch (e) {
-          alert(e.message);
+          alert(e.message); button.disabled=false;
         }
       }
-      async function delBill(id) {
-        if (confirm("Remove this bill?")) {
+      async function delBill(id,button) {
+        if (confirm("Remove " + button.closest(".card").querySelector("b").textContent + " from bills? This does not mark it paid.")) {
           await api(`/bills/${id}`, "DELETE");
           render();
         }
@@ -990,7 +1014,7 @@
           as
             .map(
               (a) =>
-                `<div class="card"><b>${esc(a.name)}</b> <small>${esc(a.location)}</small><br><small>${a.warranty_until ? "warranty to " + a.warranty_until + " · " : ""}${a.service_due ? "service due " + a.service_due : "no service schedule"}</small><br>${esc(a.contact_name)} ${tel(a.contact_phone)}${S.role === "owner" ? `<div class="btns"><button onclick="serviced(${a.id})">Serviced today</button><button onclick="delApp(${a.id})">Remove</button></div>` : ""}</div>`,
+                `<div class="card"><b>${esc(a.name)}</b> <small>${esc(a.location)}</small><br><small>${a.warranty_until ? "warranty to " + a.warranty_until + " · " : ""}${a.service_due ? "service due " + a.service_due : "no service schedule"}</small><br>${esc(a.contact_name)} ${tel(a.contact_phone)}${S.role === "owner" ? `<div class="btns"><button onclick="serviced(${a.id})">Serviced today</button><button onclick="delApp(${a.id},this)">Remove</button></div>` : ""}</div>`,
             )
             .join("") || "<p>No appliances yet.</p>";
         if (S.role === "owner")
@@ -1017,8 +1041,8 @@
         await api(`/appliances/${id}/serviced`, "POST");
         render();
       }
-      async function delApp(id) {
-        if (confirm("Remove this appliance?")) {
+      async function delApp(id,button) {
+        if (confirm("Remove " + button.closest(".card").querySelector("b").textContent + "? This removes its service reminder.")) {
           await api(`/appliances/${id}`, "DELETE");
           render();
         }
@@ -1055,11 +1079,11 @@
       views.bodas = async () => {
         const bs = await api("/bodas");
         $("#v").innerHTML =
-          `<p><small>Save your riders here. You can share an approved shopping list from Orders.</small></p>` +
+          `<p><small>Call opens your phone dialer. Share an approved list from Orders once the rider agrees.</small></p>` +
           bs
             .map(
               (b) =>
-                `<div class="row"><b>${esc(b.name)}</b><span>${esc(b.phone)}</span><button onclick="delBoda(${b.id})">Remove</button></div>`,
+                `<div class="row"><b>${esc(b.name)}</b><span>${esc(b.phone)}</span>${!S.demo && /^\+?\d{7,15}$/.test(b.phone) ? `<a class="btn" href="tel:${esc(b.phone)}">Call</a>` : ""}<button onclick="delBoda(${b.id},this)">Remove</button></div>`,
             )
             .join("") +
           `<h3>Add boda</h3><input id="bnm" placeholder="Name"><input id="bph" type="tel" placeholder="Phone 07XX XXX XXX"><button class="pri" onclick="addBoda()">Add</button><p id="bom" class="bad"></p>`;
@@ -1075,14 +1099,19 @@
           $("#bom").textContent = e.message;
         }
       }
-      async function delBoda(id) {
-        if (confirm("Remove this boda?")) {
+      async function delBoda(id,button) {
+        if (confirm("Remove " + button.closest(".row").querySelector("b").textContent + "? This does not cancel an active trip.")) {
           await api(`/bodas/${id}`, "DELETE");
           render();
         }
       }
       async function approveOrder(id, mode) {
-        if (!confirm(mode==="self"?"Approve this list for self-shopping? No payment will be taken.":"Approve this list and contact a rider? Payments are handled separately."))return;
+        const draft = DR[id];
+        const summary = draft.payload.lines.map(l => l.name + " · " + l.qty + " " + l.unit);
+        const estimate = draft.est_total ? "Goods estimate " + money(draft.est_total) : "No goods estimate";
+        const gaps = draft.unpriced ? " · " + draft.unpriced + " without prices" : "";
+        const action = mode === "self" ? "Approve for self-shopping?" : "Approve and contact a rider?";
+        if (!confirm(summary.join("\n") + "\n\n" + estimate + gaps + "\n" + action + " No money will be sent.")) return;
         try {
           await api(`/drafts/${id}/approve`, "POST", { fulfilment: mode, original: DR[id].payload });
           render();
@@ -1091,6 +1120,7 @@
         }
       }
       async function redispatch(id) {
+        if (!confirm("Call a rider for order #" + id + "? This can contact a real person.")) return;
         try {
           await api(`/drafts/${id}/dispatch`, "POST");
           render();
@@ -1106,8 +1136,8 @@
           alert(e.message);
         }
       }
-      async function discardBatch(id) {
-        if (confirm("Throw this batch away? It is logged as waste.")) {
+      async function discardBatch(id,button) {
+        if (confirm("Discard " + button.closest(".row").querySelector("span").textContent + "? This deducts the batch and records waste.")) {
           try {
             await api(`/batches/${id}/discard`, "POST");
             render();

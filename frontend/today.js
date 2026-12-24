@@ -299,7 +299,7 @@ function staffStart(w, pack, ms, attendance) {
     hero +
     '<div class="metrics staff">' +
     metric("inbox", "Inbox", a.length + shopping.length, "Needs your action", "gold") +
-    (pack
+    (pack && shopping.length
       ? metric(
           "orders",
           "Receive delivery",
@@ -717,6 +717,10 @@ views.finance = async () => {
         (r.missing ? " " + r.missing + " restocks missing prices." : ""),
     ) +
     series(bars, "KES") +
+    '<details class="event"><summary>Spending by day · ' + period + ' days</summary>' +
+    message("Days without a record count as zero in the chart.") +
+    timeline.slice().reverse().map(([day,value]) => line(displayDay(day), totals.has(day) ? money(value) : "No entry")).join("") +
+    "</details>" +
     '<div class="dashboard">' +
     block(
       "Where it went",

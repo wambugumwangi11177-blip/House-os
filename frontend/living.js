@@ -52,7 +52,7 @@ allTools = function () {
           : "";
       })
       .join("") +
-    '<div id="indexBook"></div><button class="logout" onclick="logout()">Sign out</button>'
+    '<div id="indexBook"></div><button class="logout" onclick="reviewExit(this)">Sign out</button>'
   );
 };
 function filterTools(value) {
@@ -448,12 +448,9 @@ views.forecast = async () => {
             )
             .join("") +
           message(
-            count(
-              items.filter((i) => i.days_left == null && i.qty > 0).length,
-              "item",
-            ) + " without usage history",
+            "A missing date means there is too little recorded use to predict when an item will run out.",
           ) +
-          btn("stock", "See all stock"),
+          uncertainStock(items) + btn("stock", "See all stock"),
       ) +
       utilities +
       '<details class="event"><summary>How we estimated this</summary>' +
@@ -474,10 +471,11 @@ const receiveOrders = views.orders;
 views.orders = async () => {
   if (!owner()) return receiveOrders();
   const v = $("#v");
-  const [ds, items, { saved, past }] = await Promise.all([
+  const [ds, items, { saved, past }, calling] = await Promise.all([
     api("/drafts"),
     api("/items"),
     api("/shopping"),
+    plus("status").catch(() => ({})),
   ]);
   if (!v.isConnected) return;
   window.DR = Object.fromEntries(ds.map((d) => [d.id, d]));
@@ -545,13 +543,14 @@ views.orders = async () => {
                         " · separate from goods",
                     )
                   : "") +
-                card(d)
+                card(d, !!calling.dispatch)
               );
             })
             .join("") || message("No orders here yet.")) +
       message(
         "Pay the supermarket directly. Delivery is paid separately. No payments are collected here.",
       ) +
+      (!S.demo && !S.code && !calling.dispatch ? message("Automatic calls unavailable. Choose self-shopping to approve the list, then phone a saved rider yourself. Manual calls do not update trip status.") : "") +
       btn("route", "Plan stops") +
       (allowed().includes("bodas") ? btn("bodas", "Saved riders") : "");
     v.querySelectorAll("[data-status]").forEach(
@@ -762,4 +761,49 @@ function nextIdea() {
     left: next >= el.scrollWidth - 2 ? 0 : next,
     behavior: "smooth",
   });
+}
+
+
+async function reviewExit(button) {
+  if (S.demo) return logout();
+  button.disabled = true;
+  try {
+    await restoreOffline();
+    if (!button.isConnected) return;
+    if (!pendingRecords.size) return logout();
+    const dialog = sheetDialog("Unsent records",
+      message(count(pendingRecords.size, "record") + " still on this device. Signing out deletes unsent work.") +
+      '<button class="pri">Review unsent work</button><button>Delete unsent work and sign out</button>');
+    dialog.querySelector(".pri").onclick = () => {
+      dialog.close();
+      $("#pending").scrollIntoView({block:"center"});
+    };
+    dialog.querySelector("button:last-child:not([aria-label])").onclick = () => {
+      if (confirm("Permanently discard unsent records and sign out?")) {
+        dialog.close();
+        logout();
+      }
+    };
+  } catch {
+    alert("Could not check unsent work. Check device storage and try again.");
+  } finally { button.disabled = false; }
+}
+
+function stockReview(items) {
+  const focus = sortedStock(items.filter(i => i.low || (i.days_left != null && i.days_left <= 3)));
+  if (!focus.length) return "";
+  return '<details class="event"><summary>Daily check-in · ' + focus.length + ' to check</summary>' +
+    message("Check only what looks low. Skip anything you haven’t checked. Opening this list changes nothing.") +
+    focus.map(i => jump("itemDetails(" + i.id + ")", i.name,
+      num(i.qty) + " " + i.unit + " left · " + (i.low ? "At or below minimum" : coverText(i)))).join("") +
+    "</details>";
+}
+
+function uncertainStock(items) {
+  const missing = items.filter(i => i.days_left == null && i.qty > 0);
+  if (!missing.length) return "";
+  return '<details class="event"><summary>Too little history · ' + missing.length + '</summary>' +
+    missing.map(i => jump("logItem(" + i.id + ")", i.name,
+      num(i.qty) + " " + i.unit + " left · Log actual use")).join("") +
+    "</details>";
 }
