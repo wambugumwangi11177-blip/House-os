@@ -289,6 +289,21 @@ def items(db=Depends(get_db), u=Depends(current_user)):
     return [item_out(db, i) for i in db.scalars(select(Item).order_by(Item.name))]
 
 
+@api.get("/items/{item_id}/activity")
+def stock_activity(item_id: int, db=Depends(get_db), u=Depends(owner_only)):
+    from app.models import Movement
+
+    item = db.get(Item, item_id)
+    if item is None:
+        raise HTTPException(404, "Item not found")
+    rows = list(db.scalars(select(Movement).where(Movement.item_id == item_id)
+                           .order_by(Movement.ts.desc(), Movement.id.desc()).limit(5001)))
+    return {"item": item_out(db, item), "price": item.last_price,
+            "rate": usage.burn_rate(db, item_id), "limited": len(rows) > 5000,
+            "logs": [{"date": m.ts.isoformat() + "Z", "delta": m.delta,
+                      "reason": m.reason, "price": m.unit_price} for m in rows[:5000]]}
+
+
 @api.post("/items")
 def add_item(b: ItemIn, db=Depends(get_db), u=Depends(owner_only)):
     if db.scalar(select(Item).where(Item.name == b.name.strip())):

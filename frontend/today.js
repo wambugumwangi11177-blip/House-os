@@ -181,18 +181,29 @@ function filterStock(k) {
   go("stock");
 }
 function groupedStock(items) {
-  const grouped = { All: "All", ...sectionNow };
+  const modes = {category:"Category",room:"Room",level:"Stock level",custom:"My groups"};
+  const mode = stockFocus === "All" ? stockPref("layout") || "category" : "category";
+  const groups = new Map();
+  for (const i of items) {
+    const k = stockGroup(i);
+    if (stockFocus !== "All" && k !== stockFocus) continue;
+    const title = mode === "room" ? i.location || "No room" :
+      mode === "level" ? (i.qty <= 0 ? "Out of stock" : i.low ? "Low" : "Above minimum") :
+      mode === "custom" ? stockPref("item-" + i.id) || "Ungrouped" : sectionNow[k];
+    if (!groups.has(title)) groups.set(title, []);
+    groups.get(title).push(i);
+  }
   return (
-    tabs(grouped, stockFocus, "filterStock") +
+    '<label class="stockLayout">Group by<select onchange="stockPref(&quot;layout&quot;,this.value);filterStock(&quot;All&quot;)">' +
+    Object.entries(modes).map(([v,t])=>`<option value="${v}" ${mode===v?"selected":""}>${t}</option>`).join("") + '</select></label>' +
+    (mode === "category" ? tabs({All:"All", ...sectionNow},stockFocus,"filterStock") : "") +
+    (mode === "custom" ? message("Open an item to set its group on this device.") : "") +
     searchField +
-    Object.keys(sectionNow)
-      .filter((k) => stockFocus === "All" || k === stockFocus)
-      .map((k) => {
-        const rows = sortedStock(items.filter((x) => stockGroup(x) === k));
-        if (!rows.length && stockFocus === "All") return "";
+    [...groups].map(([title,entries]) => {
+        const rows = sortedStock(entries);
         return (
           "<h3>" +
-          sectionNow[k] +
+          esc(title) +
           " · " +
           rows.length +
           "</h3>" +
@@ -200,7 +211,7 @@ function groupedStock(items) {
             .map(
               (
                 i,
-              ) => `<div class="inventory searchable"><div><button class="itemLink" onclick="itemDetails(${i.id})">${esc(i.name)} ›</button><small>${esc(i.location || i.category)} · minimum ${i.par_level} ${esc(i.unit)}</small></div><div><b>${num(i.qty)} ${esc(i.unit)}</b><small class="${i.low ? "bad" : ""}">${i.low ? "Low · " : ""}${coverText(i)}</small></div>
+              ) => `<div class="inventory searchable"><div><button class="itemLink" onclick="${owner() ? "stockPage" : "itemDetails"}(${i.id})">${esc(i.name)} ›</button><small>${esc(i.location || i.category)} · minimum ${i.par_level} ${esc(i.unit)}</small></div><div><b>${num(i.qty)} ${esc(i.unit)}</b><small class="${i.low ? "bad" : ""}">${i.low ? "Low · " : ""}${coverText(i)}</small></div>
  <button onclick="logItem(${i.id})">Log</button>${i.batches.length ? "<small>" + i.batches.map((x) => num(x.qty) + " expires " + esc(x.expiry_date)).join(" · ") + "</small>" : ""}</div>`,
             )
             .join("") || empty)

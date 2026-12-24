@@ -332,6 +332,7 @@ function itemDetails(id) {
   if (!x) return;
   const d = sheetDialog(
     x.name,
+    '<label>My group<input id="myStockGroup" maxlength="45" placeholder="e.g. Breakfast" value="' + esc(stockPref("item-" + id)) + '"></label><button id="saveStockGroup">Save group</button>' +
     line("Remaining", num(x.qty) + " " + x.unit) +
       line("Minimum", num(x.par_level) + " " + x.unit) +
       line(
@@ -343,11 +344,17 @@ function itemDetails(id) {
       (x.expiry_date ? line("Expiry", displayDay(x.expiry_date)) : "") +
       `<button class="pri" onclick="logItem(${id})">Log use or restock</button>` +
       (owner()
-        ? way("forecast", "Forecast", "Check expected use") +
+        ? jump("stockPage(" + id + ")", "Usage", "Frequency, cost and grouped logs") +
+          jump("stockPage(" + id + ",true)", "Forecast", "Par level and expected runout") +
           way("orders", "Shopping list", "Check the draft") +
-          way("history", "History", "Review stock movements")
+          way("history", "All movements", "Review household stock")
         : ""),
   );
+  d.querySelector("#saveStockGroup").onclick = () => {
+    if (!stockPref("item-" + id, d.querySelector("#myStockGroup").value.trim())) return;
+    stockPref("layout","custom");
+    filterStock("All");
+  };
   if (owner()) {
     const area = d.querySelector("#packState");
     area.insertAdjacentHTML(
@@ -440,8 +447,8 @@ views.forecast = async () => {
         message(count(due.length, "item") + " at risk in " + days + " days") +
           due
             .map((i) =>
-              way(
-                "stock",
+              jump(
+                "stockPage(" + i.id + ",true)",
                 i.name,
                 coverText(i) + " · " + num(i.qty) + " " + i.unit + " left",
               ),
@@ -806,4 +813,161 @@ function uncertainStock(items) {
     missing.map(i => jump("logItem(" + i.id + ")", i.name,
       num(i.qty) + " " + i.unit + " left · Log actual use")).join("") +
     "</details>";
+}
+
+function stockPref(key, value) {
+  const name = ["stock-v1",S.demo?"sample":S.code||"original",S.role,key].join(":");
+  try {
+    if(value === undefined) return localStorage.getItem(name) || "";
+    localStorage.setItem(name,value);
+    return true;
+  } catch {
+    if(value === undefined) return "";
+    alert("This device could not save the group.");
+    return false;
+  }
+}
+
+const stockDay = ms => new Date(ms + 10800000).toISOString().slice(0,10);
+function stockPeriods(mode, forward, date) {
+  const result = [], d = new Date(date+"T00:00:00Z");
+  const size = {Day:7,Week:6,Month:6,Year:4}[mode];
+  if (mode==="Week") d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);
+  if (mode==="Month" || mode==="Year") d.setUTCDate(1);
+  if (mode==="Year") d.setUTCMonth(0);
+  function shift(n) {
+    const a=new Date(d);
+    if(mode==="Year") a.setUTCFullYear(a.getUTCFullYear()+n);
+    else if(mode==="Month") a.setUTCMonth(a.getUTCMonth()+n);
+    else a.setUTCDate(a.getUTCDate()+n*(mode==="Week"?7:1));
+    return a.toISOString().slice(0,10);
+  }
+  for(let i=0;i<size;i++) {
+    const k=i-(forward?0:size-1);
+    const start=forward && !i ? date : shift(k);
+    const end=!forward && !k ? new Date(Date.parse(date)+86400000).toISOString().slice(0,10) : shift(k+1);
+    const label=new Date(shift(k)).toLocaleDateString("en-GB",{timeZone:"UTC",...({
+      Day:{weekday:"short"},Week:{day:"numeric",month:"short"},Month:{month:"short"},Year:{year:"numeric"}
+    })[mode]});
+    result.push({start,end,label,days:(Date.parse(end)-Date.parse(start))/86400000});
+  }
+  return result;
+}
+function stockStats(rows) {
+  const used=rows.filter(r=>r.reason==="use"), buys=rows.filter(r=>r.reason==="restock");
+  return {used:-used.reduce((a,r)=>a+r.delta,0)||0,events:used.length,
+    dates:new Set(used.map(r=>r.day)).size,
+    cost:buys.reduce((a,r)=>a+r.delta*(r.price||0),0),
+    missing:buys.filter(r=>r.price==null).length,buys:buys.length};
+}
+function stockGraph(bins, values, par, selected, format, opening=0) {
+  const peak=Math.max(...values,opening,par||0)||1;
+  const y=v=>100-90*v/peak;
+  const points=[...values].map((v,i)=>[(i+.5)*100/bins.length,y(v)]);
+  if (par!=null) points.unshift([0,y(opening)]);
+  const stroke=par==null?"":`<line x1="0" x2="100" y1="${y(par)}" y2="${y(par)}" stroke="var(--accent)" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>
+    <polyline points="${points.map(p=>p.join(",")).join(" ")}" fill="none" stroke="currentColor" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`;
+  return `<div class="stockPlot"><div class="stockScale"><span>${esc(format(peak))}</span><span>0</span></div>
+    <div class="stockColumns"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${stroke}</svg>
+    ${bins.map((b,i)=>`<button type="button" data-point="${i}" aria-label="${esc(b.start+" · "+format(values[i]))}" aria-pressed="${i===selected}">
+    <i style="height:${90*values[i]/peak}%"></i><span>${esc(b.label)}</span></button>`).join("")}</div></div>`;
+}
+async function stockPage(id, forecast=false) {
+  if (!owner()) return;
+  for(const d of document.querySelectorAll("dialog.living")) d.close();
+  const host=$("#v");
+  host.innerHTML='<section class="stockLens">Loading item…</section>';
+  const root=host.firstElementChild;
+  window.scrollTo(0,0);
+  let data;
+  try {data=await api("/items/"+id+"/activity");}
+  catch {
+    if(root.isConnected) root.innerHTML=message("Could not load this item.")+btn("stock","Back to stock");
+    return;
+  }
+  if(!root.isConnected) return;
+  const {item:x,rate,price,logs}=data;
+  livingStock=[x];
+  for(const r of logs) r.day=stockDay(Date.parse(r.date));
+  let mode="Day",selected=null,group=stockPref("logs")||"Date";
+  const qty=v=>num(v)+" "+x.unit;
+  const today=stockDay(Date.now());
+  const fmt=d=>new Date(d).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"});
+  const range=b=>b.days===1?fmt(b.start):fmt(b.start)+" – "+fmt(Date.parse(b.end)-86400000);
+  const labels={use:"Used",restock:"Restocked",waste:"Wasted",adjust:"Adjusted"};
+  const rateText=rate>0?qty(rate)+" per day":"No recent usage";
+  function draw() {
+    const bins=stockPeriods(mode,forecast,today);
+    let days=0;
+    for(const b of bins) {
+      days+=b.days;
+      b.rows=logs.filter(r=>r.day>=b.start && r.day<b.end);
+      b.stats=stockStats(b.rows);
+      b.left=Math.max(0,x.qty-days*rate);
+      b.demand=rate*b.days;
+      b.elapsed=days;
+    }
+    const recent=bins.map(q=>q.rows.length>0).lastIndexOf(true);
+    const index=selected??(forecast?0:recent<0?bins.length-1:recent);
+    const b=bins[index], t=b.stats;
+    const uses=bins.map(q=>forecast?q.demand:q.stats.used);
+    const costs=bins.map(q=>forecast?q.demand*price:q.stats.cost);
+    const below=x.qty<=x.par_level;
+    const toPar=below?0:rate>0?(x.qty-x.par_level)/rate:null;
+    const parText=below?"At or below par now":toPar==null?"Par date unknown":"Reaches par around "+fmt(stockDay(Date.now()+toPar*86400000));
+    const summary=forecast ? parText : count(t.events,"use")+" across "+count(t.dates,"day");
+    const logsHtml=()=>{
+      const rows=logs.filter(r=>r.day>=bins[0].start && r.day<bins.at(-1).end);
+      const sets=new Map();
+      for(const r of rows) {
+        const k=group==="Date"?fmt(r.day):group==="Movement"?labels[r.reason]||r.reason:fmt(r.day.slice(0,7)+"-01").slice(3);
+        if(!sets.has(k)) sets.set(k,[]);
+        sets.get(k).push(r);
+      }
+      return '<div class="stockLayout"><h3>Logs</h3><select aria-label="Group logs">'+["Date","Month","Movement"].map(k=>`<option ${group===k?"selected":""}>${k}</option>`).join("")+'</select></div>'+
+        [...sets].map(([k,rs])=>`<details class="event"><summary>${esc(k)} · ${rs.length}</summary>${rs.map(r=>line((labels[r.reason]||r.reason)+" · "+new Date(r.date).toLocaleString("en-GB",{timeZone:"Africa/Nairobi",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}),qty(r.delta)+(r.price!=null?" · "+money(r.delta*r.price):""))).join("")}</details>`).join("")+
+        (!rows.length?message("No movements recorded in this period."):"");
+    };
+    const choice=(list,value,attr)=>`<div class="lensTabs">${list.map(k=>`<button data-${attr}="${k}" aria-pressed="${k===value}">${k}</button>`).join("")}</div>`;
+    root.innerHTML=btn("stock","‹ All stock","link")+
+      `<div class="stockLayout"><h2>${esc(x.name)}</h2><button id="itemSettings">Details & group</button></div>`+
+      message(qty(x.qty)+" left · "+rateText)+choice(["Usage","Forecast"],forecast?"Forecast":"Usage","screen")+
+      choice(["Day","Week","Month","Year"],mode,"period")+
+      (data.limited?message("Showing the latest 5,000 movements. Earlier totals may be incomplete."):"")+
+      (forecast&&!rate?message("Too little history to forecast. Log actual use to estimate a runout date.")+line("Par level",qty(x.par_level)) :
+      `<h3>${forecast?"Stock remaining":"Recorded use"}</h3>`+
+      (forecast?message("Dashed line · Par "+qty(x.par_level)+" · End of each period"):"")+
+      stockGraph(bins,forecast?bins.map(q=>q.left):uses,forecast?x.par_level:null,index,qty,forecast?x.qty:0)+
+      `<section class="stockNote" aria-live="polite"><small>${esc(range(b))}</small><strong>${esc(forecast?qty(b.left)+" left":qty(t.used)+" used")}</strong><b>${esc(summary)}</b>`+
+      (forecast?message(qty(x.qty)+" now minus "+qty(rate)+" × "+count(b.elapsed,"day")+". Demand this period is "+qty(b.demand)+".")+
+        line("Runs out around",x.qty>0?fmt(stockDay(Date.now()+86400000*x.qty/rate)):"Already empty")+
+        (x.lead_time_days>0?line("Order by",toPar<=x.lead_time_days?"Today":fmt(stockDay(Date.now()+(toPar-x.lead_time_days)*86400000))):"")+
+        (x.expiry_date?line("Expiry",fmt(x.expiry_date)):"")+
+        message("Based on up to 14 days of logged use. Assumes no deliveries, waste or expiry losses. Longer projections are less certain.") :
+        message(t.events?"Average per use · "+qty(t.used/t.events):"No use logged. Actual use may differ.")+
+        line("Restocks",String(t.buys))+(t.missing?message(count(t.missing,"purchase")+" missing a price."):""))+
+      '</section><h3>'+(forecast?"Estimated replacement cost":"Recorded purchases")+'</h3>'+
+      (forecast&&!(price>0)?message("No unit price available. Record a priced purchase to estimate costs.") :
+        stockGraph(bins,costs,null,index,money)+
+        line(range(b),money(costs[index]))+
+        message(forecast?qty(b.demand)+" × "+money(price)+" per "+x.unit+". This estimates the value of projected use, not a bill.":"Only priced restocks are counted. Tap a bar to see that period.")))+
+      '<div class="btns"><button id="stockAsk" class="pri">Ask OS</button><button id="stockLog">Log stock</button></div>'+
+      (forecast?btn("orders","Review shopping list"):logsHtml());
+    root.querySelectorAll("[data-screen]").forEach(el=>el.onclick=()=>{forecast=el.dataset.screen==="Forecast";selected=null;draw()});
+    root.querySelectorAll("[data-period]").forEach(el=>el.onclick=()=>{mode=el.dataset.period;selected=null;draw()});
+    root.querySelectorAll("[data-point]").forEach(el=>el.onclick=()=>{
+      const chart=[...root.querySelectorAll(".stockPlot")].indexOf(el.closest(".stockPlot"));
+      selected=+el.dataset.point;draw();
+      root.querySelectorAll(".stockPlot")[chart].querySelector('[aria-pressed=true]').focus({preventScroll:true});
+    });
+    root.querySelector("#itemSettings").onclick=()=>itemDetails(id);
+    root.querySelector("#stockLog").onclick=()=>logItem(id);
+    root.querySelector("#stockAsk").onclick=()=>{
+      go("home");
+      fillAsk((forecast?"When should I restock ":"How often do we use ")+x.name+"? We have "+qty(x.qty)+" left. "+rateText+". Par is "+qty(x.par_level)+".");
+    };
+    const select=root.querySelector("select");
+    if(select) select.onchange=()=>{group=select.value;stockPref("logs",group);draw()};
+  }
+  draw();
 }

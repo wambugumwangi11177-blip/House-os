@@ -451,3 +451,27 @@ dialog.living label {
 :root.night :is(button,a.btn).pri:hover {background:#ffdabf;color:#321a0d}
 :root.night .pri small {color:inherit}
 :root.night .bad {color:var(--bad)}
+
+.stockLayout,.lensTabs,.stockPlot,.stockColumns{display:flex;align-items:center;gap:8px}
+.stockLayout{justify-content:space-between;margin:14px 0;flex-wrap:wrap}
+.stockLayout select{width:auto;max-width:65%;margin:0}
+.stockLens{max-width:680px;margin:auto;overflow-wrap:anywhere}
+.stockLens h2,.stockLens h3{margin:0;letter-spacing:-.025em}
+.stockLens h2{font-size:1.65rem}
+.stockLens h3{margin-top:22px}
+.stockLens .lensTabs{gap:3px;padding:4px;background:var(--paper);border-radius:16px;margin:10px 0}
+.stockLens .lensTabs button{flex:1;min-width:0;padding:8px 2px;border:none;background:transparent;color:var(--m);font-size:.9rem;margin:0;min-height:42px}
+.stockLens .lensTabs button[aria-pressed=true]{background:var(--surface);color:var(--ink);font-weight:750;box-shadow:0 1px 4px #0002}
+.stockPlot{height:158px;margin:12px 0 39px;align-items:stretch;font-size:12px;color:var(--m)}
+.stockScale{display:flex;flex-direction:column;justify-content:space-between;padding-top:7px;max-width:23%}
+.stockColumns{position:relative;gap:0;flex:1;align-items:stretch;background:repeating-linear-gradient(0deg,var(--line) 0 1px,transparent 1px 30%)}
+.stockLens .stockColumns svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;color:var(--ink)}
+.stockLens .stockColumns button{position:relative;display:block;flex:1;min-width:0;margin:0;padding:0;border:0;border-radius:5px;color:inherit;background:transparent;box-shadow:none}
+.stockLens .stockColumns button[aria-pressed=true]{color:var(--accent);background:var(--wash);font-weight:bold}
+.stockColumns i{position:absolute;bottom:0;left:19%;width:62%;background:var(--ink);opacity:.36;border-radius:5px 5px 0 0}
+.stockColumns button[aria-pressed=true] i{background:var(--accent);opacity:.88}
+.stockColumns button span{position:absolute;top:calc(100% + 5px);left:0;width:100%;font-size:11px;line-height:1.15}
+.stockNote{background:var(--wash);padding:16px;border-radius:16px}
+.stockNote strong,.stockNote b{display:block}
+.stockNote strong{font-size:1.6rem;letter-spacing:-.035em;margin:3px 0;color:var(--accent)}
+.stockLens .btns{margin:16px 0}
